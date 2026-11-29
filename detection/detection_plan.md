@@ -164,7 +164,7 @@ There's **no pattern for energy appearing** (meters reporting more than the tran
 
 ## Step 9. The hourly loop
 
-Every hour, the operator app sends the new hour's readings plus a memory: the past hours' home and phase rows (about 28 days, what the usual needs), each with its trust state (and, for a home row, its voltage gap with its neighbours), plus the last valid usual of each home and phase (the fallback when fewer than 3 trusted values remain). The detector stores nothing itself; it judges the new hour once and returns the new rows with their trust state (and gap) and the updated last usuals, which the app keeps.
+Every hour, the operator app sends the new hour's readings plus a memory: the past hours' home and phase rows (about 28 days, what the usual needs), each with its trust state (and, for a home row, its voltage gap with its neighbours), plus the last valid usual of each home and phase (the fallback when fewer than 3 trusted values remain). The detector stores nothing itself; it judges the new hour once and returns the new rows with their trust state (and gap) and the updated last usuals, which the app keeps. The very first memory is the one learning leaves at the end of 2018 (its last 28 days of rows and its last usuals), saved inside the trained model, so the first new hour starts where learning ended. In practice and the final test, the replay of 2019 plays the app's part.
 
 1. Run the definition rules.
 2. Compute each home's voltage gap with its neighbours, then the five features, using trusted past hours only.
@@ -181,7 +181,7 @@ Every hour, the operator app sends the new hour's readings plus a memory: the pa
 
 | Phase | Data | What you do |
 |---|---|---|
-| **Learning** (2018) | readings, transformer, wiring, context | run the rules over the year, then fit the losses regression on the usable phase rows; replay 2018 hour by hour through the same functions as live (rules, features, trust) to build the forest's rows; train the forest, set the starting T, freeze |
+| **Learning** (2018) | readings, transformer, wiring, context | run the rules over the year, each hour with the 28 days before it as its memory (as live), then fit the losses regression on the usable phase rows; replay 2018 hour by hour through the same functions as live (features, trust) to build the forest's rows, reusing the rules' findings (the rules read only readings, so a second run would give the same answers); train the forest, set the starting T, freeze; save the trained model with the first memory, where the replay ended |
 | **Practice** (odd months of 2019) | the same, plus the practice answers | run the hourly loop as if live; compare incidents with the answers; tune T, the candidate rule and the incident closing, **one change at a time**; fill the confidence table; freeze |
 | **Final test** (even months of 2019) | the same, plus the test answers | run **once**, then report |
 

@@ -24,10 +24,9 @@ detection/
 │   ├── __init__.py                 front door: the functions callers use
 │   ├── settings.py                 every value chosen by people
 │   ├── data_formats.py             what goes in (one hour of readings) and what comes out
-│   ├── memory.py                   what is carried from one hour to the next
 │   ├── trained_model.py            what learning produced, plus what is stored with it; save and load
-│   ├── learning.py                 learn(): normal history → trained model
-│   ├── hourly_check.py             start_memory() and check_hour(): one hour → results
+│   ├── learning.py                 learn(): normal history → trained model, with the first memory
+│   ├── hourly_check.py             check_hour(): the new hour + the memory the caller keeps → results
 │   ├── trust.py                    which home and phase rows may feed "usual"
 │   ├── preparation/                tables.py, input_checks.py
 │   ├── rules/                      home_rules.py, street_rules.py, findings.py (all rules, in order)
@@ -44,8 +43,8 @@ detection/
 │                                   threshold_baseline, report_writing
 ├── outputs/                        generated: saved_model/, practice_results/, final_test_results/
 └── tests/                          conftest.py (shared test data), test_boundaries.py, and one test file
-                                    per part: preparation, rules, features, trust, forest, diagnosis,
-                                    incidents, feedback, hourly_check, answer_matching
+                                    per part, added as each part is built: preparation, rules, features,
+                                    trust, learning so far
 ```
 
 ## Where each plan step lives
@@ -60,7 +59,7 @@ detection/
 | 6. Explain and diagnose each flag | `detector/diagnosis/` |
 | 7. Incidents, scores, explanation card | `detector/incidents/` |
 | 8. Operators and feedback | `detector/feedback/` |
-| 9. The hourly loop | `detector/hourly_check.py` handles one hour; the loop over hours is `evaluation/shared/replay.py` now, the operator app's backend later |
+| 9. The hourly loop | `detector/hourly_check.py` handles one hour; the loop over hours, which keeps the memory, is `evaluation/shared/replay.py` now, the operator app's backend later |
 | 10. Learning, practice, final test | `detector/learning.py` and the three `evaluation/run_*.py` scripts |
 | 11. Later improvements | not built yet |
 
@@ -101,10 +100,10 @@ Two words, used the same way everywhere: a **step** is one of the 11 steps of `d
 | 1 | preparation and rules | 1, 2 | `detector/preparation/`, `detector/rules/` | **built** |
 | 2 | losses, trust, usual, the five features | 3, 4 | `detector/features/`, `detector/trust.py` | **built** |
 | 3 | the replay of the learning year: 2018 hour by hour, giving each hour's forest table rows and trust states; then the remaining real-data checks on 2018 | 10 (learning) | `detector/learning.py` | |
-| 4 | the forest and the trained model: train the forest on the replay's rows, choose the number of trees, set T, score rows; save the trained model | 5, 10 (learning) | `detector/forest/`, `detector/trained_model.py`, `evaluation/run_learning.py` | |
+| 4 | the forest and the trained model: train the forest on the replay's rows, choose the number of trees, set T, score rows; save the trained model with the first memory (the last 28 days of 2018 and the last usuals) | 5, 10 (learning) | `detector/forest/`, `detector/trained_model.py`, `evaluation/run_learning.py` | |
 | 5 | diagnosis | 6 | `detector/diagnosis/` | |
 | 6 | incidents, confidence, cards | 7 | `detector/incidents/` | |
-| 7 | memory and the hourly check | 9 | `detector/memory.py`, `detector/hourly_check.py` | |
+| 7 | the hourly check | 9 | `detector/hourly_check.py` | |
 | 8 | practice | 10 (practice) | `evaluation/run_practice.py` | |
 | 9 | feedback | 8 | `detector/feedback/` | |
 | 10 | the final test, at the very end | 10 (final test) | `evaluation/run_final_test.py` | |

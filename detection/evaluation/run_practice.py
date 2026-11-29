@@ -9,7 +9,7 @@ Writes detection/outputs/practice_results/, and the confidence table into detect
 
 # To be built:
 # 1. load the trained model from detection/outputs/saved_model/
-# 2. start_memory() from the last 28 days of 2018
+# 2. take the first memory stored in the trained model (2018's last 28 days and last usuals)
 # 3. replay every hour of 2019 in order through check_hour() (shared/replay.py)
 # 4. keep only the practice months and match their incidents with the answer key (shared/answer_matching.py)
 # 5. compute the measures (shared/measures.py), run the threshold baseline the same way
