@@ -23,6 +23,7 @@ from detector.data_formats import (  # the columns of each table
 from detector.learning import (  # the code being tested
     check_hour_during_learning,
     find_rule_findings_for_every_hour,
+    replay_learning_year,
     rows_in_memory_window,
 )
 from detector.preparation.tables import build_homes_table, build_phases_table  # the real preparation step
@@ -104,9 +105,10 @@ def test_rules_over_every_hour_find_a_planted_stuck_meter_once(homes_table, tran
 #   transformer: 2.0 kWh at 231 V on each phase
 # Each home has exactly one neighbour (the other home of its phase), so its gap is ±2 V: H1 229 - 231 = -2 V,
 # H2 231 - 229 = +2 V. Every home uses 0.95 kWh, so each phase's homes use 1.90 kWh of the 2.0 kWh sent.
-# One hour a day, 18:00, from Monday 8 to Friday 12 January 2018 (5 weekdays): a usual compares the same hour on the
-# same type of day, so one hour a day is enough to watch the usuals form.
-TINY_STREET_HOURS = pd.date_range("2018-01-08 18:00", periods=5, freq="D")
+# One hour a day, 18:00, from Monday 8 to Saturday 13 January 2018 (5 weekdays, then a Saturday): a usual compares the
+# same hour on the same type of day, so one hour a day is enough to watch the usuals form. The Saturday is compared
+# with weekend days only: there are none before it, so it never gets a usual.
+TINY_STREET_HOURS = pd.date_range("2018-01-08 18:00", periods=6, freq="D")
 MONDAY = TINY_STREET_HOURS[0]  # the very first hour: nothing in the memory yet
 THURSDAY = TINY_STREET_HOURS[3]  # the 4th weekday: Monday to Wednesday give each usual its 3 values
 TINY_STREET_VOLTAGES = {"H1": 229.0, "H2": 231.0, "H3": 229.0, "H4": 231.0, "H5": 229.0, "H6": 231.0}
@@ -142,7 +144,11 @@ def make_tiny_street_tables(home_readings, transformer_readings):
         "phase": ["A", "A", "B", "B", "C", "C"],
         "contracted_kw": 3.3,
     })
-    hourly_context = pd.DataFrame({"timestamp": TINY_STREET_HOURS, "is_weekend": 0, "is_holiday": 0})  # weekdays
+    hourly_context = pd.DataFrame({
+        "timestamp": TINY_STREET_HOURS,
+        "is_weekend": (TINY_STREET_HOURS.dayofweek == 5).astype(int),  # dayofweek: Monday = 0, Saturday = 5
+        "is_holiday": 0,
+    })
     homes_table = build_homes_table(home_readings, street_wiring, hourly_context)
     phases_table = build_phases_table(homes_table, transformer_readings)
     return homes_table, phases_table
@@ -363,3 +369,137 @@ def test_normal_hour_with_three_days_in_memory_fills_every_feature_and_trusts_ev
     # Every row could be scored, so the learning rule trusts it.
     assert (homes_rows["trust"] == "trusted").all()
     assert (phases_rows["trust"] == "trusted").all()
+
+
+# =============================================================================
+# THE WHOLE LEARNING YEAR: replay_learning_year (here, the tiny street's week)
+# =============================================================================
+def trust_states_by_day(rows):
+    """The trust states found on each day's rows, as {day: set of states}, e.g. {"Monday": {"unchecked"}, ...}."""
+    states_by_day = {}
+    for day, trust_state in zip(rows["timestamp"].dt.day_name(), rows["trust"]):
+        if day not in states_by_day:
+            states_by_day[day] = set()  # the first row of that day: start its set
+        states_by_day[day].add(trust_state)
+    return states_by_day
+
+
+def rows_on(table, day):
+    """A table's rows on one day of the tiny street's week, e.g. rows_on(forest_table, "Thursday")."""
+    return table[table["timestamp"].dt.day_name() == day]
+
+
+def test_replay_of_an_honest_week_trusts_rows_once_their_usuals_exist():
+    """The memory fills up hour after hour, so the usuals form by themselves: Monday to Wednesday have fewer than 3
+    earlier values (unchecked), Thursday and Friday have their usuals (trusted), and Saturday, compared with weekend
+    days only, has none yet (unchecked). Without the memory filling up, Thursday would have no usual."""
+    # Prepare: the honest tiny street over the whole week, and no finding.
+    homes_table, phases_table = make_tiny_street_tables(
+        make_tiny_street_home_readings(), make_tiny_street_transformer_readings()
+    )
+
+    # Run.
+    homes_table_with_gap_and_trust, phases_table_with_trust, forest_table_of_every_hour, _last_usuals = (
+        replay_learning_year(homes_table, phases_table, make_findings_table([]), make_tiny_losses_fit())
+    )
+
+    # Check: the trust states, day by day, the same for the homes and the phases.
+    expected_trust_states_by_day = {
+        "Monday": {"unchecked"},  # 0 earlier values at 18:00 on a weekday
+        "Tuesday": {"unchecked"},  # 1
+        "Wednesday": {"unchecked"},  # 2
+        "Thursday": {"trusted"},  # 3: the first usuals form (the unchecked days count toward a first usual)
+        "Friday": {"trusted"},  # Thursday's usuals, remembered (only Thursday is trusted: 1 value, too few for new ones)
+        "Saturday": {"unchecked"},  # a weekend day: no weekend day before it, so no usual
+    }
+    assert trust_states_by_day(homes_table_with_gap_and_trust) == expected_trust_states_by_day
+    assert trust_states_by_day(phases_table_with_trust) == expected_trust_states_by_day
+    # The features. Thursday and Friday: each one says "as usual" (0.95 / 0.95 = 1.0; -2 - (-2) = 0 V; 231 - 231 = 0 V).
+    for day in ["Thursday", "Friday"]:
+        forest_rows = rows_on(forest_table_of_every_hour, day)
+        assert (forest_rows["consumption_vs_usual"] == 1.0).all()
+        assert (forest_rows["voltage_gap_with_neighbours_vs_usual"] == 0.0).all()
+        assert (forest_rows["transformer_voltage_vs_usual"] == 0.0).all()
+    # The other days: no usual, so the three features compared with a usual are empty.
+    for day in ["Monday", "Tuesday", "Wednesday", "Saturday"]:
+        forest_rows = rows_on(forest_table_of_every_hour, day)
+        assert forest_rows["consumption_vs_usual"].isna().all()
+        assert forest_rows["voltage_gap_with_neighbours_vs_usual"].isna().all()
+        assert forest_rows["transformer_voltage_vs_usual"].isna().all()
+    # The unexplained energy needs no usual: 0% every day.
+    assert (forest_table_of_every_hour["phase_unexplained_energy"].abs() < 1e-9).all()
+
+
+def test_replay_returns_every_hour_lined_up_and_the_last_usuals_carried_to_the_end():
+    """The replay stacks every hour's rows. The forest table lines up with the home rows, row by row (the forest
+    will train on the forest rows whose home row is trusted). The last usuals are handed from hour to hour: Saturday
+    computes none, so the 15 Thursday computed are still there at the end; if they weren't handed on, there'd be 0."""
+    # Prepare: the honest tiny street over the whole week, and no finding.
+    homes_table, phases_table = make_tiny_street_tables(
+        make_tiny_street_home_readings(), make_tiny_street_transformer_readings()
+    )
+
+    # Run.
+    homes_table_with_gap_and_trust, phases_table_with_trust, forest_table_of_every_hour, last_usuals = (
+        replay_learning_year(homes_table, phases_table, make_findings_table([]), make_tiny_losses_fit())
+    )
+
+    # Check: every hour's rows, with the memory's columns: 6 homes x 6 days, and 3 phases x 6 days.
+    assert len(homes_table_with_gap_and_trust) == 36
+    assert len(phases_table_with_trust) == 18
+    assert len(forest_table_of_every_hour) == 36
+    assert list(homes_table_with_gap_and_trust.columns) == HOMES_MEMORY_COLUMNS
+    assert list(phases_table_with_trust.columns) == PHASES_MEMORY_COLUMNS
+    assert list(forest_table_of_every_hour.columns) == FOREST_TABLE_COLUMNS
+    # Row by row, each forest row is the same home at the same hour as the home row at the same position, and has
+    # the same row label (so a yes/no per home row can pick forest rows directly).
+    assert list(forest_table_of_every_hour["home_id"]) == list(homes_table_with_gap_and_trust["home_id"])
+    assert list(forest_table_of_every_hour["timestamp"]) == list(homes_table_with_gap_and_trust["timestamp"])
+    assert list(forest_table_of_every_hour.index) == list(homes_table_with_gap_and_trust.index)
+    # The last usuals at the end: the 15 Thursday computed, at 18:00 on weekdays (Friday had too few trusted values
+    # for new ones, and Saturday is a weekend day).
+    assert len(last_usuals) == 15
+    assert usuals_of(last_usuals, "consumption") == {
+        "H1": 0.95, "H2": 0.95, "H3": 0.95, "H4": 0.95, "H5": 0.95, "H6": 0.95,
+    }
+    assert usuals_of(last_usuals, "voltage_gap_with_neighbours") == {
+        "H1": -2.0, "H2": 2.0, "H3": -2.0, "H4": 2.0, "H5": -2.0, "H6": 2.0,
+    }
+    assert usuals_of(last_usuals, "transformer_voltage") == {"A": 231.0, "B": 231.0, "C": 231.0}
+    assert set(last_usuals["day_type"]) == {"weekday"}
+
+
+def test_replay_untrusts_a_missing_reading_only_at_its_own_hour():
+    """Each hour gets only its own findings. H1's reading never arrives on Thursday: the real rules find it, and H1 is
+    untrusted on Thursday only. If every hour got the whole week's findings, H1 would be untrusted every day."""
+    # Prepare: H1's Thursday reading never arrives (its row is left out of the readings).
+    home_readings = make_tiny_street_home_readings()
+    is_h1_on_thursday = (home_readings["home_id"] == "H1") & (home_readings["timestamp"] == THURSDAY)
+    home_readings = home_readings[~is_h1_on_thursday]  # "~" means "not": every reading except that one
+    homes_table, phases_table = make_tiny_street_tables(home_readings, make_tiny_street_transformer_readings())
+    # The real rules over the week: exactly one finding, H1 missing on Thursday (nothing else fires on this street).
+    rule_findings = find_rule_findings_for_every_hour(homes_table, phases_table)
+    assert len(rule_findings) == 1
+    assert rule_findings.iloc[0]["home_id"] == "H1"
+    assert rule_findings.iloc[0]["timestamp"] == THURSDAY
+
+    # Run.
+    homes_table_with_gap_and_trust, _phases_table_with_trust, _forest_table_of_every_hour, _last_usuals = (
+        replay_learning_year(homes_table, phases_table, rule_findings, make_tiny_losses_fit())
+    )
+
+    # Check: H1's trust state, day by day.
+    h1_rows = homes_table_with_gap_and_trust[homes_table_with_gap_and_trust["home_id"] == "H1"]
+    assert trust_states_by_day(h1_rows) == {
+        "Monday": {"unchecked"},
+        "Tuesday": {"unchecked"},
+        "Wednesday": {"unchecked"},
+        "Thursday": {"untrusted"},  # its own finding
+        "Friday": {"trusted"},  # back to normal: Thursday's finding stays on Thursday
+        "Saturday": {"unchecked"},
+    }
+    # On Thursday: H2 loses its only neighbour (no gap) and phase A's unexplained energy can't be computed, so H2 is
+    # unchecked; the other four homes are trusted.
+    assert values_by_home(rows_on(homes_table_with_gap_and_trust, "Thursday"), "trust") == {
+        "H1": "untrusted", "H2": "unchecked", "H3": "trusted", "H4": "trusted", "H5": "trusted", "H6": "trusted",
+    }
