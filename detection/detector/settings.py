@@ -31,9 +31,9 @@ USUAL_OF_TRANSFORMER_VOLTAGE = "transformer_voltage"  # a phase's voltage, measu
 CONSUMPTION_USUAL_MINIMUM_KWH = 0.05
 
 # ----------------------------------------------------------------------------- definition rules (plan step 2)
-# Stuck meter: the whole reading (kWh, V and I) identical this many hours in a row.
-# Honest meters repeat their whole reading at most 3 hours in a row (dataset checks, 2018).
-STUCK_MIN_HOURS = 4
+# Stuck meter: the whole reading (kWh, V and I) identical this many readings in a row (one reading per hour).
+# Honest meters repeat their whole reading at most 3 readings in a row (dataset checks, 2018).
+STUCK_MIN_IDENTICAL_READINGS = 4
 
 # Impossible energy: more than this many times the home's contracted power, in one hour.
 # Honest 2018 maximum: 1.29 times (12 homes went slightly over, mostly for a single hour).
@@ -50,8 +50,8 @@ NEARLY_ALL_SHARE = 0.9
 
 # ----------------------------------------------------------------------------- input checks (plan step 1)
 # What the median reading must look like, to catch wrong units.
-VOLTAGE_MEDIAN_RANGE = (200.0, 260.0)  # volts on a 230 V network (kilovolts would be near 0.23)
-KWH_MEDIAN_RANGE = (0.01, 5.0)  # kWh per hour for a home (Wh would be in the hundreds)
+HOME_VOLTAGE_MEDIAN_RANGE = (200.0, 260.0)  # volts on a 230 V network (kilovolts would be near 0.23)
+HOME_KWH_MEDIAN_RANGE = (0.01, 5.0)  # kWh per hour for a home (Wh would be in the hundreds)
 
 # ----------------------------------------------------------------------------- verdict names
 # Given by the definition rules. Same names as the dataset's expected verdicts, so matching is exact.
@@ -61,7 +61,7 @@ VERDICT_IMPOSSIBLE = "impossible_value"
 VERDICT_STUCK = "stuck_meter"
 VERDICT_OUTAGE_PHASE = "outage_phase"
 VERDICT_OUTAGE_STREET = "outage_street"
-VERDICT_REFERENCE_METER = "reference_meter_problem"  # the transformer's own meter is wrong
+VERDICT_TRANSFORMER_METER = "transformer_meter_problem"  # the transformer's own meter is wrong
 
 # ----------------------------------------------------------------------------- scopes
 # Where a finding sits.

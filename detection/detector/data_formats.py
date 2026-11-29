@@ -5,9 +5,9 @@ Each list names the columns the detector needs from a table, in order. The files
 """
 
 # ----------------------------------------------------------------------------- input tables
-# Meter readings: one row per home and hour. estimated = 1 when the utility filled the value in itself.
-# Needs every column of the dataset's meter readings files.
-METER_READINGS_COLUMNS = ["home_id", "timestamp", "kwh", "voltage_v", "current_a", "estimated"]
+# Home readings: one row per home and hour, what each home's meter sends. estimated = 1 when the utility filled the
+# value in itself. Needs every column of the dataset's meter_readings files (the dataset's own file name).
+HOME_READINGS_COLUMNS = ["home_id", "timestamp", "kwh", "voltage_v", "current_a", "estimated"]
 
 # Transformer readings: one row per hour, energy (kWh) and voltage (V) on each phase.
 # Left out: energy_kwh_total (the street total: the detector works phase by phase).
@@ -29,20 +29,20 @@ STREET_WIRING_COLUMNS = ["home_id", "cable", "phase", "contracted_kw"]
 HOURLY_CONTEXT_COLUMNS = ["timestamp", "is_weekend", "is_holiday"]
 
 # ----------------------------------------------------------------------------- tables built by preparation (plan step 1)
-# Home table: one row per home and hour, for every home in the wiring and every hour in the context.
+# Homes table: one row per home and hour, for every home in the wiring and every hour in the context.
 # A reading that never arrived is a row with kwh, voltage_v and current_a empty.
-HOME_HOURS_COLUMNS = [
+HOMES_TABLE_COLUMNS = [
     "timestamp", "home_id", "phase", "cable", "contracted_kw", "day_type",
     "kwh", "voltage_v", "current_a", "estimated",
 ]
 
-# Phase table: one row per phase and hour.
+# Phases table: one row per phase and hour.
 #   day_type                                 the hour's type of day (the same for every phase)
 #   transformer_kwh, transformer_voltage_v   what the transformer measured on this phase
 #   homes_kwh                                sum of the kWh reported by this phase's homes
 #   nb_homes_reporting                       number of this phase's homes that sent a reading
 #   nb_homes_on_phase                        number of homes on this phase
-PHASE_HOURS_COLUMNS = [
+PHASES_TABLE_COLUMNS = [
     "timestamp", "phase", "day_type", "transformer_kwh", "transformer_voltage_v",
     "homes_kwh", "nb_homes_reporting", "nb_homes_on_phase",
 ]
@@ -65,8 +65,8 @@ FOREST_TABLE_COLUMNS = ["timestamp", "home_id", *FOREST_FEATURES]
 # row's trust state, decided when its hour was checked (trusted, untrusted or unchecked: names in settings.py).
 # Home rows also keep their voltage gap with their neighbours, computed when their hour was checked: the gap's usual
 # is the median of past gaps, so each hour's gap is kept, like its trust.
-HOME_MEMORY_COLUMNS = [*HOME_HOURS_COLUMNS, "voltage_gap_with_neighbours", "trust"]
-PHASE_MEMORY_COLUMNS = [*PHASE_HOURS_COLUMNS, "trust"]  # the phase table's columns, then "trust"
+HOMES_MEMORY_COLUMNS = [*HOMES_TABLE_COLUMNS, "voltage_gap_with_neighbours", "trust"]
+PHASES_MEMORY_COLUMNS = [*PHASES_TABLE_COLUMNS, "trust"]  # the phases table's columns, then "trust"
 
 # Last usuals: for each home (or phase), hour of day and type of day, the last usual that could be computed. It's
 # the fallback when fewer than 3 trusted values remain (the memory only keeps about 28 days). Empty at the start;
