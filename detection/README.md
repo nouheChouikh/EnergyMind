@@ -99,7 +99,7 @@ Two words, used the same way everywhere: a **step** is one of the 11 steps of `d
 |---|---|---|---|---|
 | 1 | preparation and rules | 1, 2 | `detector/preparation/`, `detector/rules/` | **built** |
 | 2 | losses, trust, usual, the five features | 3, 4 | `detector/features/`, `detector/trust.py` | **built** |
-| 3 | the replay of the learning year: 2018 hour by hour, giving each hour's forest table rows and trust states; then the remaining real-data checks on 2018 | 10 (learning) | `detector/learning.py` | |
+| 3 | the replay of the learning year: 2018 hour by hour, giving each hour's forest table rows and trust states; then the remaining real-data checks on 2018 | 10 (learning) | `detector/learning.py` | **built** |
 | 4 | the forest and the trained model: train the forest on the replay's rows, choose the number of trees, set T, score rows; save the trained model with the first memory (the last 28 days of 2018 and the last usuals) | 5, 10 (learning) | `detector/forest/`, `detector/trained_model.py`, `evaluation/run_learning.py` | |
 | 5 | diagnosis | 6 | `detector/diagnosis/` | |
 | 6 | incidents, confidence, cards | 7 | `detector/incidents/` | |
@@ -114,4 +114,10 @@ Part 2 is built and tested: the losses fit, the usuals (a home's first usual als
 - the losses fit, expected losses = a + b × energy², fitted per phase: b is above 0 on every phase, so the cables' losses grow with the load;
 - `phase_unexplained_energy` = (energy the transformer sent − energy the homes' meters recorded − expected losses) ÷ energy sent × 100. That is the formula's error (real losses − expected losses) as a share of the energy sent. On honest hours it stays within about ±0.75% for 98 hours out of 100, and every month's middle value is near 0%.
 
-Still to check on the real 2018, once learning's hour-by-hour replay is built (part 3): the 0.05 kWh minimum under the consumption usual, the other features' normal range, and how many hours end up unchecked.
+Part 3 is built and tested: `learning.py` runs the rules on every hour of the learning year (each hour with the 28 days before it as its memory), then replays the year hour by hour through the same functions as live (except trust, decided by the learning rule since there's no forest yet), carrying the memory and the last usuals from one hour to the next. It returns every hour's home rows with their gap and trust, every hour's phase rows with their trust, the forest table lined up row by row with the home rows, and the last usuals; the last 28 days and the last usuals are the first memory used by "2019 practice". Checked on the real 2018 (about 25 minutes):
+- the forest will train on 606,450 complete rows (trusted, measured, from 29 January);
+- the 0.05 kWh minimum under the consumption usual replaced the usual on 3.25% of them, mostly at night, and the year's biggest ratios are real big uses, not tiny usuals (the justification is in `detection_plan.md`, with the five features);
+- each feature sits around its "as usual" value: consumption 0.99, the two voltage features 0 V, the unexplained energy 0% (as in part 2's check);
+- 1.6% of the home rows are unchecked: the first 6 days of January (no usual yet) and 3 rows at the October clock change; none is untrusted.
+
+To decide in part 4: whether `consumption_vs_usual`, which gives drops much less room than rises, should be taken as a log or capped (the open question in `detection_plan.md`, with the forest).

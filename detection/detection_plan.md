@@ -69,6 +69,11 @@ Every rule judges the **new hour** only, from the new hour's readings plus the m
 - **Subtracting the home's usual gap** cancels its position on the cable. A home far from the transformer is always a bit lower.
 - **Dividing the unexplained energy by the phase's energy** keeps the normal range the same at every load, because the transformer meter's error is a percentage of what it measures.
 
+**The minimum under the consumption usual: 0.05 kWh** (set in `settings.py`):
+- **Its job:** stop the ratio from becoming huge just because the usual is tiny. In an empty home (usual 0.01 kWh), a phone charging and a lamp (0.03 kWh) would read "3 times usual" for only 0.02 kWh more; with the minimum, 0.03 ÷ 0.05 = 0.6, nothing special.
+- **Why 0.05:** about what a fridge alone uses in an hour. A lived-in home's usual is generally above it, so the minimum acts on homes that are practically empty at that hour.
+- **Checked on 2018:** it replaced the usual on 3.25% of the training rows (more than half of those rows belong to just 5 homes), mostly between 2:00 and 7:00. If the minimum does its job, the biggest ratios of the year come from real big uses, not from dividing by almost nothing. They do: the 10 biggest used 2.4 to 4.8 kWh in one hour (an oven plus a water heater, not a few watt-hours), in homes that are usually almost empty. They are real events, and the minimum shrank their ratios (2.47 kWh ÷ 0.05 = 49; against a real usual of 0.02 it would have been 123).
+
 **The trust rule, so anomalies don't distort "usual":**
 - **Two levels.** Each home row has a trust state (it feeds the home's consumption usual and its voltage gap's usual), and so does each phase row (it feeds the phase's transformer voltage usual).
 - **Three states.** Only **trusted** rows feed "usual":
@@ -98,10 +103,18 @@ Every rule judges the **new hour** only, from the new hour's readings plus the m
 
 ## Step 5. Train the Isolation Forest
 
-- **Rows:** every trusted, measured 2018 home-hour from 29 January onward (rows caught by a rule, unchecked rows and estimated readings are left out). Starting on 29 January means every usual in training comes from a full 28-day window, as it does for most hours afterwards (a median of 3 values is noisier than a median of 20, and the forest shouldn't learn that noise as normal). That's about 600,000 rows of 5 features.
+- **Rows:** every trusted, measured 2018 home-hour from 29 January onward (rows caught by a rule, unchecked rows and estimated readings are left out). Starting on 29 January means every usual in training comes from a full 28-day window, as it does for most hours afterwards (a median of 3 values is noisier than a median of 20, and the forest shouldn't learn that noise as normal). On 2018 that's 606,450 rows of 5 features: 75 homes × 8,088 hours, minus 147 estimated readings and 3 unchecked rows (all 3 at the two clock changes, when the utility estimated nearly every home's reading exept 3 (weird)).
 - **Settings:** 256 rows per tree (the default), fixed seed.
 - **Number of trees:** start at 100 and increase (200, 300, 500) until two forests trained with different seeds flag almost the same 2018 rows (for example, 95% overlap); expect 200–500. More trees only make scores stable near T. Keep 256 rows per tree: bigger samples make unusual points harder to isolate.
 - **Threshold T:** start at the lowest 0.1% of 2018 scores, then tune in practice.
+- **Open question, decided when the forest is built: `consumption_vs_usual` is lopsided.** A drop can never go more than 1 below "as usual" (using nothing gives 0), while a rise can go far above it (on 2018, up to 71 times usual). So drops get very little room:
+
+  ```
+  0 ──────── 1 ──── 2 ────── 4 ───────────── 10 ─────────────────── 71
+  └ drops: room 1 ┘└──────────────── rises: room 70 ──────────────────┘
+  ```
+
+  The forest cuts each feature at random points between its smallest and largest value, so most cuts on this feature land among rises and few among drops. That may weaken it on small thefts: a big theft stands out through `phase_unexplained_energy` alone, but a small one stands out only through the combination of a home's drop and a little missing energy, so the drop must stay visible. Two possible fixes: the log of the ratio (half and double become the same distance from "as usual": ½ → −1, 2 → +1) or a cap (any ratio above, say, 5 counts as 5). It waits for the forest because it changes a feature: the real test is whether the forest catches more small thefts with it, and that can only be measured once the forest exists. So the forest build tries it in practice and keeps whichever catches more.
 
 *Why:* the forest needs no labels, and STEG has none. It learns which **combinations** of the five senses are normal, so it can flag problems nobody wrote a rule for.
 

@@ -25,9 +25,16 @@ USUAL_OF_VOLTAGE_GAP_WITH_NEIGHBOURS = "voltage_gap_with_neighbours"  # a home's
 USUAL_OF_TRANSFORMER_VOLTAGE = "transformer_voltage"  # a phase's voltage, measured by the transformer
 
 # ----------------------------------------------------------------------------- the forest's features (plan step 4)
-# consumption_vs_usual divides this hour's kWh by the home's usual. A usual below this minimum counts as the minimum,
-# so a tiny night usual can't make the ratio jump (0.08 kWh against a usual of 0.01 would read "8 times usual").
-# 0.05 kWh is about what a fridge alone uses in an hour: below it, the home is practically empty. To check on 2018.
+# consumption_vs_usual = this hour's kWh / the home's usual kWh.
+# A usual below this minimum counts as the minimum, so a tiny usual can't make the ratio huge.
+#   Example: an empty home (usual 0.01 kWh) charges a phone and lights a lamp (0.03 kWh):
+#     without the minimum: 0.03 / 0.01 = 3.0 ("3 times usual", for only 0.02 kWh more)
+#     with the minimum:    0.03 / 0.05 = 0.6 (nothing special)
+# Why 0.05 kWh: about what a fridge alone uses in an hour. A lived-in home's usual is generally above it, so the
+# minimum acts on homes that are practically empty at that hour.
+# Checked on 2018: it replaced the usual on 3.25% of the training rows (more than half those rows belong to just 5 homes),
+# mostly between 2:00 and 7:00. The year's 10 biggest ratios are real uses of 2.4 to 4.8 kWh in near-empty homes,
+# which it shrank.
 CONSUMPTION_USUAL_MINIMUM_KWH = 0.05
 
 # ----------------------------------------------------------------------------- definition rules (plan step 2)
