@@ -3,8 +3,9 @@
 Learning calls these once, on the learning year; the hourly check never trains.
   - pick_training_rows: the forest table's rows of trusted, measured home-hours, from the learning year's 29th day;
   - train_forest: an Isolation Forest with a given number of trees, trained on those rows' five features;
-  - find_threshold: T, the score below which a row is flagged, from the training rows' scores.
-To be built: choose_number_of_trees (doubling the trees until the flags stop changing).
+  - find_threshold: T, the score below which a row is flagged, from the training rows' scores;
+  - choose_number_of_trees: doubles the trees until doubling barely changes which rows are flagged, with two
+    helpers: rows_flagged_by_forest (a forest's flags) and share_of_flags_unchanged (how many flags stayed).
 
 How an Isolation Forest learns "normal", without labels: each tree draws ROWS_PER_TREE random rows of its own and
 keeps cutting them in two (a random feature, at a random point between its smallest and largest value among the rows
@@ -13,11 +14,13 @@ in hand) until each row is alone, or the branch is 8 cuts deep (scikit-learn set
 surrounded by look-alikes, needs many.
 """
 
-import pandas as pd  # pd.Timedelta: a length of time
+import numpy as np  # np.nan: an empty value
+import pandas as pd  # tables, pd.Timedelta (a length of time)
 from sklearn.ensemble import IsolationForest  # the forest itself, from scikit-learn
 
-from detector import settings  # the trust state names, the 28-day window, the rows per tree, the seed
+from detector import settings  # the trust names, the 28-day window, the forest's settings
 from detector.data_formats import FOREST_FEATURES  # the five features' names, in their agreed order
+from detector.forest.forest_scoring import score_rows  # a forest's flags come from its scores
 
 
 def pick_training_rows(homes_table_with_gap_and_trust, forest_table_of_every_hour):
@@ -101,3 +104,56 @@ def find_threshold(scores_of_training_rows):
     # quantile(share): the score with that share of the scores below it. When it falls between two scores, it lies
     # between them: on 2,000 scores, 0.1% is 2 scores below T, so T lies between the 2nd and the 3rd lowest.
     return float(scores_of_training_rows.quantile(settings.SHARE_OF_TRAINING_ROWS_BELOW_THRESHOLD))
+
+
+def rows_flagged_by_forest(forest, training_rows):
+    """The training rows this forest flags: those that score below this forest's own T (its lowest 0.1%).
+    Returns their row labels, as a set (labels in no particular order)."""
+    scores = score_rows(forest, training_rows)
+    threshold = find_threshold(scores)
+    return set(scores.index[scores < threshold])
+
+
+def share_of_flags_unchanged(flagged_by_smaller_forest, flagged_by_bigger_forest):
+    """Of the rows the bigger forest flags, the share the smaller forest had already flagged, from 0 to 1.
+    Both are sets of row labels, as rows_flagged_by_forest returns them.
+    """
+    # A forest flags nothing when its lowest scores are all equal (rows all alike, as on a small made-up street; never
+    # on a real year). Two forests that flag nothing agree completely; if only the bigger one flags nothing, none of
+    # its flags can match.
+    if not flagged_by_bigger_forest:
+        return 1.0 if not flagged_by_smaller_forest else 0.0
+    flagged_by_both = flagged_by_smaller_forest & flagged_by_bigger_forest  # "&" on two sets: the rows in both
+    return len(flagged_by_both) / len(flagged_by_bigger_forest)
+
+
+def choose_number_of_trees(training_rows):
+    """How many trees the forest needs: start at STARTING_NUMBER_OF_TREES and double, with the same seed, until
+    doubling barely changes which rows are flagged. Keep the bigger number.
+
+    "Barely changes": at least SHARE_OF_FLAGS_UNCHANGED_TO_STOP (95%) of the bigger forest's flagged rows were already
+    flagged by the smaller one. Same seed: the bigger forest is the smaller one plus as many new trees, so only the new
+    trees' luck can change the flags. The doubling never goes past MAXIMUM_NUMBER_OF_TREES.
+    training_rows: the rows the forest learns from, as pick_training_rows returns them.
+    Returns the chosen number of trees, and tree_doubling_results: one row per number tried (number_of_trees, and
+    share_of_flags_unchanged, empty for the first number, which has nothing to compare with). It shows how the flags
+    settled, or by how much they still moved at the maximum.
+    """
+    # The first forest, with the starting number of trees.
+    number_of_trees = settings.STARTING_NUMBER_OF_TREES
+    smaller_forest = train_forest(training_rows, number_of_trees)
+    flagged_by_smaller_forest = rows_flagged_by_forest(smaller_forest, training_rows)
+    tree_doubling_results = [{"number_of_trees": number_of_trees, "share_of_flags_unchanged": np.nan}]
+
+    # Double while the doubled number stays within the maximum (100, 200, 400, 800, 1,600 at most).
+    while number_of_trees * 2 <= settings.MAXIMUM_NUMBER_OF_TREES:
+        number_of_trees = number_of_trees * 2
+        bigger_forest = train_forest(training_rows, number_of_trees)
+        flagged_by_bigger_forest = rows_flagged_by_forest(bigger_forest, training_rows)
+        share = share_of_flags_unchanged(flagged_by_smaller_forest, flagged_by_bigger_forest)
+        tree_doubling_results.append({"number_of_trees": number_of_trees, "share_of_flags_unchanged": share})
+        if share >= settings.SHARE_OF_FLAGS_UNCHANGED_TO_STOP:
+            break  # settled: keep this bigger number
+        flagged_by_smaller_forest = flagged_by_bigger_forest  # not settled: this forest becomes the smaller one
+
+    return number_of_trees, pd.DataFrame(tree_doubling_results)

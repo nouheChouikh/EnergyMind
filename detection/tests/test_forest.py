@@ -13,7 +13,14 @@ import pytest  # pytest.raises: checks that a call stops with an error
 from detector import settings  # ROWS_PER_TREE
 from detector.data_formats import FOREST_FEATURES  # the five features' names, in their agreed order
 from detector.forest.forest_scoring import score_rows  # the code being tested
-from detector.forest.forest_training import find_threshold, pick_training_rows, train_forest
+from detector.forest.forest_training import (
+    choose_number_of_trees,
+    find_threshold,
+    pick_training_rows,
+    rows_flagged_by_forest,
+    share_of_flags_unchanged,
+    train_forest,
+)
 
 
 # =============================================================================
@@ -335,3 +342,100 @@ def test_find_threshold_leaves_one_score_in_a_thousand_below_t():
     scores_below_threshold = scores_of_training_rows[scores_of_training_rows < threshold]
     assert sorted(scores_below_threshold) == [-0.8, -0.7]
     assert -0.7 < threshold < -0.6
+
+
+# =============================================================================
+# CHOOSING THE NUMBER OF TREES: choose_number_of_trees
+# =============================================================================
+# Where make_rows_with_ten_strange_ones plants its 10 strange rows: spread through the table.
+PLANTED_STRANGE_ROWS = [999, 1999, 2999, 3999, 4999, 5999, 6999, 7999, 8999, 9999]
+
+
+def make_rows_with_ten_strange_ones():
+    """10,000 training rows: 9,990 ordinary ones (make_ordinary_training_rows) and 10 planted strange ones, spread
+    through the table (PLANTED_STRANGE_ROWS), far outside the ordinary rows in all four measured features:
+    consumption from -3 to -5, voltage gap +3 to +5 V, 3% to 5% of the phase's energy missing, transformer voltage
+    +3 to +5 V (the ordinary rows stay within about ±2 of 0 in each).
+    0.1% of 10,000 is 10, so every forest should flag exactly the 10 planted rows: doubling the trees never changes
+    the flags, and the tests know the right answer in advance.
+    Why all four features: the forest judges combinations, so an ordinary row a little odd in several features can
+    score as low as a row far off in only two. Planted rows strange in only two features were sometimes outscored by
+    such a row.
+    """
+    training_rows = make_ordinary_training_rows(10_000)
+    # np.linspace(a, b, 10): 10 numbers from a to b, evenly spaced, one per planted row.
+    training_rows.loc[PLANTED_STRANGE_ROWS, "consumption_vs_usual"] = np.linspace(-3.0, -5.0, 10)
+    training_rows.loc[PLANTED_STRANGE_ROWS, "voltage_gap_with_neighbours_vs_usual"] = np.linspace(3.0, 5.0, 10)
+    training_rows.loc[PLANTED_STRANGE_ROWS, "phase_unexplained_energy"] = np.linspace(3.0, 5.0, 10)
+    training_rows.loc[PLANTED_STRANGE_ROWS, "transformer_voltage_vs_usual"] = np.linspace(3.0, 5.0, 10)
+    return training_rows
+
+
+def test_share_of_flags_unchanged_counts_the_flags_both_forests_share():
+    """Of the rows the bigger forest flags, the share the smaller forest had already flagged: only rows flagged by
+    both count, divided by how many the bigger forest flags."""
+    # Prepare and run: the smaller forest flagged rows 1, 2, 3, 4; the bigger one flags rows 1, 2, 3, 5.
+    share = share_of_flags_unchanged(flagged_by_smaller_forest={1, 2, 3, 4}, flagged_by_bigger_forest={1, 2, 3, 5})
+
+    # Check: rows 1, 2 and 3 are flagged by both: 3 of the bigger forest's 4 flags, so 0.75.
+    assert share == 0.75
+
+
+def test_share_of_flags_unchanged_is_complete_when_neither_forest_flags_anything():
+    """When every row is alike (as on a small made-up street), every score is the same, so no row falls below T and
+    neither forest flags anything. They agree completely: the share is 1, not a division by zero."""
+    # Prepare and run: neither forest flagged any row (set(): an empty set).
+    share = share_of_flags_unchanged(flagged_by_smaller_forest=set(), flagged_by_bigger_forest=set())
+
+    # Check.
+    assert share == 1.0
+
+
+def test_rows_flagged_by_forest_are_the_rows_below_its_own_t():
+    """A forest's flags are the training rows below its own T (its lowest 0.1%): on the 10,000 rows, the 10 planted
+    strange ones."""
+    # Prepare: the 10,000 rows, and a forest of 100 trees grown on them.
+    training_rows = make_rows_with_ten_strange_ones()
+    forest = train_forest(training_rows, number_of_trees=100)
+
+    # Run.
+    flagged_rows = rows_flagged_by_forest(forest, training_rows)
+
+    # Check: exactly the 10 planted rows (a set: their row labels, in any order).
+    assert flagged_rows == set(PLANTED_STRANGE_ROWS)
+
+
+def test_choose_number_of_trees_stops_at_the_first_doubling_that_leaves_the_flags_unchanged():
+    """Start at 100 trees and double, with the same seed. Stop as soon as at least 95% of the bigger forest's flags
+    were already the smaller one's, and keep the bigger number. On rows whose flags never change, that's the first
+    doubling: 200."""
+    # Prepare: the 10,000 rows (every forest flags the same 10).
+    training_rows = make_rows_with_ten_strange_ones()
+
+    # Run.
+    number_of_trees, tree_doubling_results = choose_number_of_trees(training_rows)
+
+    # Check: tried 100, then 200, and kept 200. The first number has nothing to compare with (its share is empty);
+    # at 200, all 10 flags were already the 100-tree forest's: 100%.
+    assert number_of_trees == 200
+    assert list(tree_doubling_results["number_of_trees"]) == [100, 200]
+    assert list(tree_doubling_results["share_of_flags_unchanged"].isna()) == [True, False]
+    assert tree_doubling_results["share_of_flags_unchanged"].iloc[1] == 1.0
+
+
+def test_choose_number_of_trees_never_goes_past_the_maximum(monkeypatch):
+    """When the flags never settle, the doubling stops at MAXIMUM_NUMBER_OF_TREES and keeps that many trees, and each
+    share is recorded, so the results show how much the flags still moved."""
+    # Prepare: the 10,000 rows, with two settings changed for this test only (monkeypatch puts them back afterwards):
+    # the bar raised to 101%, which no share can reach, and the maximum lowered to 400 to keep the test short.
+    monkeypatch.setattr(settings, "SHARE_OF_FLAGS_UNCHANGED_TO_STOP", 1.01)
+    monkeypatch.setattr(settings, "MAXIMUM_NUMBER_OF_TREES", 400)
+    training_rows = make_rows_with_ten_strange_ones()
+
+    # Run.
+    number_of_trees, tree_doubling_results = choose_number_of_trees(training_rows)
+
+    # Check: tried 100, 200 and 400, kept 400, and recorded the shares at 200 and 400 (100% each on these rows).
+    assert number_of_trees == 400
+    assert list(tree_doubling_results["number_of_trees"]) == [100, 200, 400]
+    assert list(tree_doubling_results["share_of_flags_unchanged"].iloc[1:]) == [1.0, 1.0]
