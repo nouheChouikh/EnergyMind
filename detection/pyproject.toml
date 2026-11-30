@@ -12,7 +12,8 @@ version = "0.1.0"
 description = "EnergyMind detection system: learns what a normal street looks like, then checks each hour."
 requires-python = ">=3.12"
 # Libraries detector/ uses; their exact versions are pinned in requirements.txt.
-dependencies = ["numpy", "pandas", "scikit-learn", "shap"]
+# joblib saves the forest; pyarrow is what pandas uses to save the trained model's tables (parquet files).
+dependencies = ["joblib", "numpy", "pandas", "pyarrow", "scikit-learn", "shap"]
 
 # Only detector/ and its sub-folders belong to the library (not evaluation/ or tests/).
 [tool.setuptools.packages.find]
