@@ -25,17 +25,23 @@ USUAL_OF_VOLTAGE_GAP_WITH_NEIGHBOURS = "voltage_gap_with_neighbours"  # a home's
 USUAL_OF_TRANSFORMER_VOLTAGE = "transformer_voltage"  # a phase's voltage, measured by the transformer
 
 # ----------------------------------------------------------------------------- the forest's features (plan step 4)
-# consumption_vs_usual = this hour's kWh / the home's usual kWh.
-# A usual below this minimum counts as the minimum, so a tiny usual can't make the ratio huge.
-#   Example: an empty home (usual 0.01 kWh) charges a phone and lights a lamp (0.03 kWh):
-#     without the minimum: 0.03 / 0.01 = 3.0 ("3 times usual", for only 0.02 kWh more)
-#     with the minimum:    0.03 / 0.05 = 0.6 (nothing special)
+# consumption_vs_usual = the log (base 2) of: this hour's kWh / the home's usual kWh.
+#   0 = as usual, +1 = double, -1 = half: a drop gets as much room as a rise.
+# Before dividing, this hour's kWh and the usual are each raised to this minimum if they are below it.
+#   Raising the usual stops a tiny usual from making a rise look huge. A usual of 0.01 kWh, a reading of 0.1 kWh:
+#     without the minimum: 0.1 / 0.01 = 10 (log 3.3)
+#     with the minimum:    0.1 / 0.05 = 2  (log 1)
+#   Raising this hour's kWh stops a tiny reading from making a drop look huge (the log blows up tiny numbers).
+#   A usual of 0.05 kWh, a reading of 0.001 kWh:
+#     without the minimum: 0.001 / 0.05 = 0.02 (log -5.6; and a reading of 0 would have no log at all)
+#     with the minimum:    0.05 / 0.05 = 1     (log 0, as usual)
+#   A real drop still shows: a reading of 0 against a usual of 1 kWh gives 0.05 / 1 = 0.05 (log -4.3).
 # Why 0.05 kWh: about what a fridge alone uses in an hour. A lived-in home's usual is generally above it, so the
 # minimum acts on homes that are practically empty at that hour.
-# Checked on 2018: it replaced the usual on 3.25% of the training rows (more than half those rows belong to just 5 homes),
-# mostly between 2:00 and 7:00. The year's 10 biggest ratios are real uses of 2.4 to 4.8 kWh in near-empty homes,
-# which it shrank.
-CONSUMPTION_USUAL_MINIMUM_KWH = 0.05
+# Checked on 2018 (on the plain ratio, before the log): it replaced the usual on 3.25% of the training rows (more than
+# half those rows belong to just 5 homes), mostly between 2:00 and 7:00. The year's 10 biggest ratios are real uses of
+# 2.4 to 4.8 kWh in near-empty homes, which it shrank.
+CONSUMPTION_MINIMUM_KWH = 0.05
 
 # ----------------------------------------------------------------------------- the forest
 # Each tree learns from this many random rows. 256 is the method's default: its authors (Liu, Ting and Zhou, 2008)

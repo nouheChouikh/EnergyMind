@@ -21,3 +21,6 @@ include = ["detector*"]
 # pytest settings: the tests live in tests/.
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# A warning fails the test, here and on GitHub: it usually means a computation went wrong (e.g. the log of a
+# negative number), even when the result looks fine.
+filterwarnings = ["error"]

@@ -199,7 +199,7 @@ def make_phase_row(phase):
     }
 
 
-def make_forest_table_row(home_id, consumption_vs_usual=1.0, voltage_gap_with_neighbours_vs_usual=0.0,
+def make_forest_table_row(home_id, consumption_vs_usual=0.0, voltage_gap_with_neighbours_vs_usual=0.0,
                      phase_unexplained_energy=0.0, transformer_voltage_vs_usual=0.0):
     """One row of the forest table at the new hour: every feature filled in with an ordinary value, unless given
     (np.nan: empty)."""

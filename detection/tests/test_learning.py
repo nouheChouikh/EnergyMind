@@ -360,8 +360,9 @@ def test_normal_hour_with_three_days_in_memory_fills_every_feature_and_trusts_ev
     assert usuals_of(last_usuals, "transformer_voltage") == {"A": 231.0, "B": 231.0, "C": 231.0}
     assert len(last_usuals) == 15  # 6 + 6 + 3, nothing else
     # Every feature is filled in, and each says "as usual":
-    #   consumption 0.95 / 0.95 = 1.0; gap -2 - (-2) = 0 V; unexplained energy 0%; voltage 231 - 231 = 0 V; hour 18.
-    assert (forest_table["consumption_vs_usual"] == 1.0).all()
+    #   consumption: the log of 0.95 / 0.95 = 1 is 0; gap -2 - (-2) = 0 V; unexplained energy 0%;
+    #   voltage 231 - 231 = 0 V; hour 18.
+    assert (forest_table["consumption_vs_usual"] == 0.0).all()
     assert (forest_table["voltage_gap_with_neighbours_vs_usual"] == 0.0).all()
     assert (forest_table["phase_unexplained_energy"].abs() < 1e-9).all()
     assert (forest_table["transformer_voltage_vs_usual"] == 0.0).all()
@@ -414,10 +415,11 @@ def test_replay_of_an_honest_week_trusts_rows_once_their_usuals_exist():
     }
     assert trust_states_by_day(homes_table_with_gap_and_trust) == expected_trust_states_by_day
     assert trust_states_by_day(phases_table_with_trust) == expected_trust_states_by_day
-    # The features. Thursday and Friday: each one says "as usual" (0.95 / 0.95 = 1.0; -2 - (-2) = 0 V; 231 - 231 = 0 V).
+    # The features. Thursday and Friday: each one says "as usual" (the log of 0.95 / 0.95 = 1 is 0; -2 - (-2) = 0 V;
+    # 231 - 231 = 0 V).
     for day in ["Thursday", "Friday"]:
         forest_rows = rows_on(forest_table_of_every_hour, day)
-        assert (forest_rows["consumption_vs_usual"] == 1.0).all()
+        assert (forest_rows["consumption_vs_usual"] == 0.0).all()
         assert (forest_rows["voltage_gap_with_neighbours_vs_usual"] == 0.0).all()
         assert (forest_rows["transformer_voltage_vs_usual"] == 0.0).all()
     # The other days: no usual, so the three features compared with a usual are empty.
