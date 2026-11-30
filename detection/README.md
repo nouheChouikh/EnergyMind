@@ -79,15 +79,19 @@ detection/
 
 From the repository root, with `.venv` active:
 
-    pip install -r detection/requirements.txt    the exact library versions
-    pip install -e detection                     makes `import detector` work; code edits apply immediately
+```
+pip install -r detection/requirements.txt    the exact library versions
+pip install -e detection                     makes `import detector` work; code edits apply immediately
+```
 
 ## Run
 
-    python detection/evaluation/run_learning.py      learns from 2018 → outputs/saved_model/
-    python detection/evaluation/run_practice.py      practice months → outputs/practice_results/ (as often as needed)
-    python detection/evaluation/run_final_test.py    final-test months → outputs/final_test_results/ (once, at the very end)
-    python -m pytest detection/tests                 the automatic checks
+```
+python detection/evaluation/run_learning.py      learns from 2018 → outputs/saved_model/
+python detection/evaluation/run_practice.py      practice months → outputs/practice_results/ (as often as needed)
+python detection/evaluation/run_final_test.py    final-test months → outputs/final_test_results/ (once, at the very end)
+python -m pytest detection/tests                 the automatic checks
+```
 
 Every pull request into `main` also runs these tests on GitHub (the "Detection tests" job in `.github/workflows/ci.yml`).
 
@@ -120,4 +124,4 @@ Part 3 is built and tested: `learning.py` runs the rules on every hour of the le
 - each feature sits around its "as usual" value: consumption 0.99, the two voltage features 0 V, the unexplained energy 0% (as in part 2's check);
 - 1.6% of the home rows are unchecked: the first 6 days of January (no usual yet) and 3 rows at the October clock change; none is untrusted.
 
-To decide in part 4: whether `consumption_vs_usual`, which gives drops much less room than rises, should be taken as a log or capped (the open question in `detection_plan.md`, with the forest).
+Decided for part 4: `consumption_vs_usual` becomes the log (base 2) of the ratio, so a drop gets as much room as a rise (half → −1, double → +1). The reasons are in `detection_plan.md`, with the forest.

@@ -37,6 +37,33 @@ USUAL_OF_TRANSFORMER_VOLTAGE = "transformer_voltage"  # a phase's voltage, measu
 # which it shrank.
 CONSUMPTION_USUAL_MINIMUM_KWH = 0.05
 
+# ----------------------------------------------------------------------------- the forest
+# Each tree learns from this many random rows. 256 is the method's default: its authors (Liu, Ting and Zhou, 2008)
+# saw detection stop improving around it, and with more rows a strange row has more look-alikes around it, so it
+# takes more cuts to isolate. Only practice can test it on our street (the learning year has no answers).
+ROWS_PER_TREE = 256
+
+# All the forest's random choices (which rows each tree draws, which feature it cuts, where) start from this number.
+# Its value doesn't matter; keeping it fixed means the same rows always give the same forest.
+FOREST_SEED = 0
+
+# One tree is a gamble: a normal row can be isolated early by luck. Averaging many trees cancels the luck.
+# Learning chooses how many trees: it starts here (the method's default) and doubles them with the same seed
+# (200, 400, 800...), so each bigger forest is the smaller one plus as many new trees.
+STARTING_NUMBER_OF_TREES = 100
+# It stops when at least this share of the bigger forest's flagged rows were already flagged by the smaller one
+# (at most 1 flag in 20 still moves), and keeps the bigger forest.
+SHARE_OF_FLAGS_UNCHANGED_TO_STOP = 0.95
+# It never goes past this many trees (16 times the default), so it can't run forever. If the flags still move here,
+# learning records by how much.
+MAXIMUM_NUMBER_OF_TREES = 1600
+
+# T, the score below which a row is flagged, starts where this share of the training rows score below it.
+# Learning treats its training rows as normal, so each of them below T would be a false alarm.
+# 0.001 = 1 row in 1,000: about 2 flagged rows a day on a street of 75 homes (75 × 24 = 1,800 rows a day).
+# Practice, which has the answers, tunes it.
+SHARE_OF_TRAINING_ROWS_BELOW_THRESHOLD = 0.001
+
 # ----------------------------------------------------------------------------- definition rules (plan step 2)
 # Stuck meter: the whole reading (kWh, V and I) identical this many readings in a row (one reading per hour).
 # Honest meters repeat their whole reading at most 3 readings in a row (dataset checks, 2018).
