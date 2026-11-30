@@ -98,7 +98,8 @@ def is_home_row_scorable(new_hour_homes, is_home_untrusted_by_rules, forest_tabl
       1. the rules didn't untrust it (a caught reading is broken);
       2. its reading was measured, not estimated (an estimated reading is the utility's guess: kept, never scored);
       3. all five of its features exist (with an empty feature, there's nothing complete to score).
-    During learning, these are the rows the forest learns from (from 29 January on); live, the rows it scores.
+    During learning, these are the rows the forest learns from (from the learning year's 29th day on); live, the rows
+    it scores.
     new_hour_homes: the homes table's rows for the hour being checked (one row per home).
     is_home_untrusted_by_rules: one yes/no per home row, as the function is_home_untrusted_by_rules returns it.
     forest_table: the forest table for that hour, as build_forest_table returns it (the same homes, in the same order).

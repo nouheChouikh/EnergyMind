@@ -1,4 +1,4 @@
-"""Tests for forest/forest_training.py: which rows the forest learns from, and training it.
+"""Tests for the forest (forest/): which rows it learns from, training it, scoring rows, and setting T.
 
 Two kinds of made-up data are used:
   - small tables written by hand, where each row shows one case (kept, or left out and why);
@@ -12,7 +12,8 @@ import pytest  # pytest.raises: checks that a call stops with an error
 
 from detector import settings  # ROWS_PER_TREE
 from detector.data_formats import FOREST_FEATURES  # the five features' names, in their agreed order
-from detector.forest.forest_training import pick_training_rows, train_forest  # the code being tested
+from detector.forest.forest_scoring import score_rows  # the code being tested
+from detector.forest.forest_training import find_threshold, pick_training_rows, train_forest
 
 
 # =============================================================================
@@ -232,3 +233,105 @@ def test_train_forest_with_more_trees_keeps_the_first_trees():
         assert list(rows_drawn_in_200) == list(rows_drawn_in_100)
         assert list(tree_in_200.feature) == list(tree_in_100.feature)
         assert list(tree_in_200.threshold) == list(tree_in_100.threshold)
+
+
+# =============================================================================
+# SCORING ROWS: score_rows
+# =============================================================================
+def make_rows_to_score():
+    """4 forest table rows at 18:00 to score: three ordinary ones (every feature "as usual", 0) and a strange one, H3:
+    an eighth of its usual consumption (-3) while 3% of its phase's energy is missing. In the training rows
+    (make_ordinary_training_rows), those two features wobble only about ±0.6 around 0."""
+    return pd.DataFrame([
+        make_forest_row("2019-08-01 18:00", "H1"),
+        make_forest_row("2019-08-01 18:00", "H2"),
+        make_forest_row("2019-08-01 18:00", "H3", consumption_vs_usual=-3.0, phase_unexplained_energy=3.0),
+        make_forest_row("2019-08-01 18:00", "H4"),
+    ])
+
+
+def test_score_rows_gives_a_strange_row_the_lowest_score():
+    """The lower the score, the stranger the row. Every score is between -1 and 0, as in the formula
+    score = -2^(-average cuts ÷ 10.2): that's scikit-learn's score_samples. Its other function, decision_function,
+    keeps the same order but shifts every score up by 0.5, so it would break the formula without changing who's
+    lowest."""
+    # Prepare: a forest grown on 300 ordinary rows, and the 4 rows to score (H3, the third row, is the strange one).
+    forest = train_forest(make_ordinary_training_rows(300), number_of_trees=100)
+    rows_to_score = make_rows_to_score()
+
+    # Run.
+    scores = score_rows(forest, rows_to_score)
+
+    # Check: H3 has the lowest score (idxmin: the label of the row with the lowest score; rows are numbered from 0),
+    # and every score is between -1 and 0.
+    assert scores.idxmin() == 2
+    assert scores.between(-1, 0).all()
+
+
+def test_score_rows_puts_each_score_on_its_own_row():
+    """Each score comes back on the row it belongs to, with that row's label: a home must never get another home's
+    score. Here the rows are labelled 7 to 10, as if taken from a bigger table."""
+    # Prepare: the same forest and rows, relabelled: H1 is row 7, H2 row 8, H3 (the strange one) row 9, H4 row 10.
+    forest = train_forest(make_ordinary_training_rows(300), number_of_trees=100)
+    rows_to_score = make_rows_to_score()
+    rows_to_score.index = [7, 8, 9, 10]
+
+    # Run.
+    scores = score_rows(forest, rows_to_score)
+
+    # Check: the scores carry the same labels, and the lowest one is on row 9, H3's.
+    assert list(scores.index) == [7, 8, 9, 10]
+    assert scores.idxmin() == 9
+
+
+def test_score_rows_leaves_a_row_with_an_empty_feature_unscored():
+    """A safety net, not a decision: the hourly check sends the forest only rows that trust.is_home_row_scorable
+    accepts (all five features exist), but if an incomplete row arrives anyway, it gets no score instead of a fake
+    score or a crash. Trust is never decided here."""
+    # Prepare: the same forest and rows, but H2's voltage gap is empty.
+    forest = train_forest(make_ordinary_training_rows(300), number_of_trees=100)
+    rows_to_score = make_rows_to_score()
+    rows_to_score.loc[1, "voltage_gap_with_neighbours_vs_usual"] = np.nan  # H2 is the second row, numbered 1
+
+    # Run.
+    scores = score_rows(forest, rows_to_score)
+
+    # Check: H2's score is empty (isna: "is it empty?"); H1, H3 and H4 are scored.
+    assert list(scores.isna()) == [False, True, False, False]
+
+
+def test_score_rows_leaves_every_row_unscored_when_none_is_complete():
+    """The same safety net for a whole hour: when no row has all five features (e.g. the data link failed and no
+    meter's reading arrived), there's nothing to score. scikit-learn would stop with an error if asked to score zero
+    rows, so every score is simply empty."""
+    # Prepare: the same forest, and two rows that both lost their consumption.
+    forest = train_forest(make_ordinary_training_rows(300), number_of_trees=100)
+    rows_to_score = pd.DataFrame([
+        make_forest_row("2019-08-01 18:00", "H1", consumption_vs_usual=np.nan),
+        make_forest_row("2019-08-01 18:00", "H2", consumption_vs_usual=np.nan),
+    ])
+
+    # Run.
+    scores = score_rows(forest, rows_to_score)
+
+    # Check: both scores are empty, and there was no error.
+    assert list(scores.isna()) == [True, True]
+
+
+# =============================================================================
+# SETTING T: find_threshold
+# =============================================================================
+def test_find_threshold_leaves_one_score_in_a_thousand_below_t():
+    """T is set where SHARE_OF_TRAINING_ROWS_BELOW_THRESHOLD (0.1%: 1 in 1,000) of the training rows' scores fall below
+    it, so on the learning year the forest would flag exactly that share."""
+    # Prepare: 2,000 made-up scores (no forest needed): two strange ones (-0.8 and -0.7), and 1,998 spread evenly from
+    # -0.6 to -0.4 (np.linspace(a, b, n): n numbers from a to b, evenly spaced).
+    scores_of_training_rows = pd.Series([-0.8, -0.7, *np.linspace(-0.6, -0.4, 1998)])
+
+    # Run.
+    threshold = find_threshold(scores_of_training_rows)
+
+    # Check: 0.1% of 2,000 is 2, so exactly the two strange scores are below T, which sits between -0.7 and -0.6.
+    scores_below_threshold = scores_of_training_rows[scores_of_training_rows < threshold]
+    assert sorted(scores_below_threshold) == [-0.8, -0.7]
+    assert -0.7 < threshold < -0.6

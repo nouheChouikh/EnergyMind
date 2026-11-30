@@ -2,8 +2,9 @@
 
 Learning calls these once, on the learning year; the hourly check never trains.
   - pick_training_rows: the forest table's rows of trusted, measured home-hours, from the learning year's 29th day;
-  - train_forest: an Isolation Forest with a given number of trees, trained on those rows' five features.
-To be built: find_threshold (T) and choose_number_of_trees (doubling the trees until the flags stop changing).
+  - train_forest: an Isolation Forest with a given number of trees, trained on those rows' five features;
+  - find_threshold: T, the score below which a row is flagged, from the training rows' scores.
+To be built: choose_number_of_trees (doubling the trees until the flags stop changing).
 
 How an Isolation Forest learns "normal", without labels: each tree draws ROWS_PER_TREE random rows of its own and
 keeps cutting them in two (a random feature, at a random point between its smallest and largest value among the rows
@@ -88,3 +89,15 @@ def train_forest(training_rows, number_of_trees):
     # fit(): grow the trees, from the five features only, in their agreed order (scoring will give the same columns).
     forest.fit(training_rows[FOREST_FEATURES])
     return forest
+
+
+def find_threshold(scores_of_training_rows):
+    """T, the score below which a row is flagged: set where SHARE_OF_TRAINING_ROWS_BELOW_THRESHOLD (0.1%) of the
+    training rows' scores fall below it.
+
+    scores_of_training_rows: the training rows' scores, as score_rows returns them.
+    Learning treats its training rows as normal, so each one below T would be a false alarm: T allows 1 in 1,000.
+    """
+    # quantile(share): the score with that share of the scores below it. When it falls between two scores, it lies
+    # between them: on 2,000 scores, 0.1% is 2 scores below T, so T lies between the 2nd and the 3rd lowest.
+    return float(scores_of_training_rows.quantile(settings.SHARE_OF_TRAINING_ROWS_BELOW_THRESHOLD))
