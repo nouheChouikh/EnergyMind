@@ -9,7 +9,7 @@ Status: agreed design, 12 November 2026; revised 23 November 2026 (five features
 ## Step 1. Prepare the data
 
 - **Join the sources:** attach each meter reading to its home's phase and cable (wiring) and to the hour's day type (context): weekday, or weekend-or-holiday (see step 4).
-- **Build a phase table, one row per phase per hour:** transformer energy on the phase, the sum of its meters' kWh, how many meters reported, and the hour's type of day (so the transformer voltage's usual compares the same kind of day).
+- **Build a phases table, one row per phase per hour:** transformer energy on the phase, the sum of its meters' kWh, how many meters reported, and the hour's type of day (so the transformer voltage's usual compares the same kind of day).
 - **Check once:** the units (kWh, volts), and that the transformer lines up with the sum of the meters in the **same** hour, not shifted by one.
 
 *Why:* everything else depends on these joins. A one-hour shift would make every hour look like missing energy.
@@ -25,10 +25,10 @@ Every rule judges the **new hour** only, from the new hour's readings plus the m
 | Stuck | the whole reading (kWh, V, I) identical to the 3 previous hours: 4 identical readings (honest maximum in 2018: 3). Estimated readings and readings at 0 V never count | `stuck_meter` |
 | Outage | a transformer phase reads 0 kWh and 0 V, **and** nearly all (90%) of its homes show no voltage (0 V, or nothing sent) | `outage_phase`, or `outage_street` when all 3 phases are out |
 | All meters missing | nearly all (90%) of the street's meters sent nothing, and the transformer doesn't read 0 kWh and 0 V on every phase (that would be an outage) | `missing_data_all_meters` |
-| Transformer problem | the transformer's reading on a phase is empty, negative, shows energy at 0 V, reads 0 kWh and 0 V while nearly all (90%) of its homes show voltage, or is identical for 4 hours (readings at 0 V excluded) | `reference_meter_problem`, one per broken phase (the dataset never injects it) |
+| Transformer problem | the transformer's reading on a phase is empty, negative, shows energy at 0 V, reads 0 kWh and 0 V while nearly all (90%) of its homes show voltage, or is identical for 4 hours (readings at 0 V excluded) | `transformer_meter_problem`, one per broken phase (the dataset never injects it) |
 
 - **The transformer and the homes must agree.** A transformer phase at 0 kWh and 0 V is an outage only if its homes have no voltage either; if they have voltage, the transformer's meter is wrong. When the homes disagree among themselves (10% to 90% show voltage), no rule fires: the evidence contradicts itself, so the forest and an operator look at it.
-- **The order, so one problem gives one finding** (`rules/findings.py`): transformer problems, then outages, then all meters missing, then the meter rules (missing, impossible, stuck) for the homes no street finding covers. An outage covers the homes on its phases; all meters missing covers every home (readings that slip through a failing collection system can't be trusted). Each home gets at most one verdict; a meter frozen on an impossible value is reported as impossible.
+- **The order, so one problem gives one finding** (`rules/findings.py`): transformer problems, then outages, then all meters missing, then the home rules (missing, impossible, stuck) for the homes no street finding covers. An outage covers the homes on its phases; all meters missing covers every home (readings that slip through a failing collection system can't be trusted). Each home gets at most one verdict; a meter stuck on an impossible value is reported as impossible.
 - A reading caught by a rule, or covered by a street finding, is not scored by the forest, and it's marked **untrusted** (see step 4).
 - Estimated readings are kept and used in history, but not scored, and they're never impossible or stuck.
 
@@ -36,11 +36,11 @@ Every rule judges the **new hour** only, from the new hour's readings plus the m
 
 ## Step 3. The losses regression
 
-- **What it predicts:** the normal gap on a phase, meaning transformer energy − sum of its meters (energy lost in the cables).
+- **What it predicts:** the losses on a phase: transformer energy − the sum of its homes' kWh (energy lost in the cables).
 - **Formula:** expected losses = *a* + *b* × (transformer phase energy)², fitted as a linear regression on the energy squared. When the transformer sent no energy, the expected losses are 0 (no energy sent, nothing lost); an empty or negative transformer reading is broken and has no expected losses.
 - **Fitted on 2018,** separately for each phase, because each phase carries different loads (2018 average losses, each hour's percentage averaged over the year: 0.76% on A, 0.59% on B, 0.52% on C. As the year's losses divided by the year's energy, where busy hours weigh more because they lose a bigger share: 0.90%, 0.70% and 0.66%).
-- **Only on clean hours:** the transformer measured energy, every home on the phase sent its kWh, and no rule finding touches that phase at that hour (a home's or the transformer's finding touches its phase; a street finding touches all three). One broken reading can outweigh weeks of real losses, and a least-squares line is pulled hardest by the biggest errors.
-- **Check:** *b* must come out positive, and every phase needs at least one usable hour.
+- **Only on usable phase rows** (one phase at one hour): the transformer measured energy, every home on the phase sent its kWh, and no rule finding touches that phase at that hour (a home's or the transformer's finding touches its phase; a street finding touches all three). One broken reading can outweigh weeks of real losses, and a least-squares line is pulled hardest by the biggest errors.
+- **Check:** *b* must come out positive, and every phase needs at least one usable phase row.
 
 *Why:* in the unexplained energy (energy sent − energy the homes recorded − expected losses), losses are the only part that isn't measured. They grow with the square of the load, so a fixed allowance can't fit both quiet and busy hours.
 
@@ -69,12 +69,17 @@ Every rule judges the **new hour** only, from the new hour's readings plus the m
 - **Subtracting the home's usual gap** cancels its position on the cable. A home far from the transformer is always a bit lower.
 - **Dividing the unexplained energy by the phase's energy** keeps the normal range the same at every load, because the transformer meter's error is a percentage of what it measures.
 
+**The minimum under the consumption usual: 0.05 kWh** (set in `settings.py`):
+- **Its job:** stop the ratio from becoming huge just because the usual is tiny. In an empty home (usual 0.01 kWh), a phone charging and a lamp (0.03 kWh) would read "3 times usual" for only 0.02 kWh more; with the minimum, 0.03 ÷ 0.05 = 0.6, nothing special.
+- **Why 0.05:** about what a fridge alone uses in an hour. A lived-in home's usual is generally above it, so the minimum acts on homes that are practically empty at that hour.
+- **Checked on 2018:** it replaced the usual on 3.25% of the training rows (more than half of those rows belong to just 5 homes), mostly between 2:00 and 7:00. If the minimum does its job, the biggest ratios of the year come from real big uses, not from dividing by almost nothing. They do: the 10 biggest used 2.4 to 4.8 kWh in one hour (an oven plus a water heater, not a few watt-hours), in homes that are usually almost empty. They are real events, and the minimum shrank their ratios (2.47 kWh ÷ 0.05 = 49; against a real usual of 0.02 it would have been 123).
+
 **The trust rule, so anomalies don't distort "usual":**
 - **Two levels.** Each home row has a trust state (it feeds the home's consumption usual and its voltage gap's usual), and so does each phase row (it feeds the phase's transformer voltage usual).
 - **Three states.** Only **trusted** rows feed "usual":
   - **trusted:** checked by the forest and found normal, or diagnosed as a real change in use. Estimated readings also count as trusted (the utility's own values, kept for history). During learning there's no forest yet, so a row is trusted if no rule caught it and it can be scored (it was measured, and all five features exist);
   - **untrusted:** a rule caught it, or the system diagnosed it as a fault or "unknown". It stays untrusted for as long as that incident lasts;
-  - **unchecked:** the forest couldn't score it (see below). Nobody knows whether it's normal, so it stays out of "usual" (except toward a very first usual, see above); the fallback above covers long gaps. A phase row is unchecked while its transformer voltage has no usual to compare with.
+  - **unchecked:** the forest couldn't score it (see below). Nobody knows whether it's normal, so it stays out of "usual" (except toward a very first usual, see above); the fallback above covers long stretches without trusted hours. A phase row is unchecked while its transformer voltage has no usual to compare with.
 - **A grid event untrusts everything it touches; a home problem untrusts only that home.** An outage, a sag or a surge on a phase untrusts the phase row and every home row on that phase: during a sag, the homes' consumption is shaped by the grid, not by the families. A theft or a broken meter untrusts only that home's row.
 - **Hours diagnosed as a real change in use** (holiday, new appliance) **stay trusted**, so "usual" follows real life.
 - **Neighbours** are the other homes on the same cable and phase (7 or 8 on the real street). Those whose reading is untrusted are left out of the neighbours' median; if none is left, `voltage_gap_with_neighbours_vs_usual` can't be computed. An estimated reading still counts (the rules don't untrust it, and one guessed voltage barely moves the median). Each hour's gap is computed once, after the rules, and kept in the memory with the home's row: the usual gap is the median of past gaps.
@@ -98,10 +103,18 @@ Every rule judges the **new hour** only, from the new hour's readings plus the m
 
 ## Step 5. Train the Isolation Forest
 
-- **Rows:** every trusted, measured 2018 home-hour from 29 January onward (rows caught by a rule, unchecked rows and estimated readings are left out). Starting on 29 January means every usual in training comes from a full 28-day window, as it does for most hours afterwards (a median of 3 values is noisier than a median of 20, and the forest shouldn't learn that noise as normal). That's about 600,000 rows of 5 features.
+- **Rows:** every trusted, measured 2018 home-hour from 29 January onward (rows caught by a rule, unchecked rows and estimated readings are left out). Starting on 29 January means every usual in training comes from a full 28-day window, as it does for most hours afterwards (a median of 3 values is noisier than a median of 20, and the forest shouldn't learn that noise as normal). On 2018 that's 606,450 rows of 5 features: 75 homes × 8,088 hours, minus 147 estimated readings and 3 unchecked rows (all 3 at the two clock changes, when the utility estimated nearly every home's reading exept 3 (weird)).
 - **Settings:** 256 rows per tree (the default), fixed seed.
 - **Number of trees:** start at 100 and increase (200, 300, 500) until two forests trained with different seeds flag almost the same 2018 rows (for example, 95% overlap); expect 200–500. More trees only make scores stable near T. Keep 256 rows per tree: bigger samples make unusual points harder to isolate.
 - **Threshold T:** start at the lowest 0.1% of 2018 scores, then tune in practice.
+- **Open question, decided when the forest is built: `consumption_vs_usual` is lopsided.** A drop can never go more than 1 below "as usual" (using nothing gives 0), while a rise can go far above it (on 2018, up to 71 times usual). So drops get very little room:
+
+  ```
+  0 ──────── 1 ──── 2 ────── 4 ───────────── 10 ─────────────────── 71
+  └ drops: room 1 ┘└──────────────── rises: room 70 ──────────────────┘
+  ```
+
+  The forest cuts each feature at random points between its smallest and largest value, so most cuts on this feature land among rises and few among drops. That may weaken it on small thefts: a big theft stands out through `phase_unexplained_energy` alone, but a small one stands out only through the combination of a home's drop and a little missing energy, so the drop must stay visible. Two possible fixes: the log of the ratio (half and double become the same distance from "as usual": ½ → −1, 2 → +1) or a cap (any ratio above, say, 5 counts as 5). It waits for the forest because it changes a feature: the real test is whether the forest catches more small thefts with it, and that can only be measured once the forest exists. So the forest build tries it in practice and keeps whichever catches more.
 
 *Why:* the forest needs no labels, and STEG has none. It learns which **combinations** of the five senses are normal, so it can flag problems nobody wrote a rule for.
 
@@ -164,7 +177,7 @@ There's **no pattern for energy appearing** (meters reporting more than the tran
 
 ## Step 9. The hourly loop
 
-Every hour, the operator app sends the new hour's readings plus a memory: the past hours' home and phase rows (about 28 days, what the usual needs), each with its trust state (and, for a home row, its voltage gap with its neighbours), plus the last valid usual of each home and phase (the fallback when fewer than 3 trusted values remain). The detector stores nothing itself; it judges the new hour once and returns the new rows with their trust state (and gap) and the updated last usuals, which the app keeps.
+Every hour, the operator app sends the new hour's readings plus a memory: the past hours' home and phase rows (about 28 days, what the usual needs), each with its trust state (and, for a home row, its voltage gap with its neighbours), plus the last valid usual of each home and phase (the fallback when fewer than 3 trusted values remain). The detector stores nothing itself; it judges the new hour once and returns the new rows with their trust state (and gap) and the updated last usuals, which the app keeps. The very first memory is the one learning leaves at the end of 2018 (its last 28 days of rows and its last usuals), saved inside the trained model, so the first new hour starts where learning ended. In practice and the final test, the replay of 2019 plays the app's part.
 
 1. Run the definition rules.
 2. Compute each home's voltage gap with its neighbours, then the five features, using trusted past hours only.
@@ -181,7 +194,7 @@ Every hour, the operator app sends the new hour's readings plus a memory: the pa
 
 | Phase | Data | What you do |
 |---|---|---|
-| **Learning** (2018) | readings, transformer, wiring, context | run the rules over the year, then fit the losses regression on the clean hours; replay 2018 hour by hour through the same functions as live (rules, features, trust) to build the forest's rows; train the forest, set the starting T, freeze |
+| **Learning** (2018) | readings, transformer, wiring, context | run the rules over the year, each hour with the 28 days before it as its memory (as live), then fit the losses regression on the usable phase rows; replay 2018 hour by hour through the same functions as live (features, trust) to build the forest's rows, reusing the rules' findings (the rules read only readings, so a second run would give the same answers); train the forest, set the starting T, freeze; save the trained model with the first memory, where the replay ended |
 | **Practice** (odd months of 2019) | the same, plus the practice answers | run the hourly loop as if live; compare incidents with the answers; tune T, the candidate rule and the incident closing, **one change at a time**; fill the confidence table; freeze |
 | **Final test** (even months of 2019) | the same, plus the test answers | run **once**, then report |
 
@@ -224,8 +237,8 @@ Two rules for this table:
 - Small, slow problems will be caught late or missed until improvement 1.
 - Subtle thefts are often reported as a list of candidates, not one named home.
 - A theft hidden behind a brand-new appliance can't be tied to a home: it's reported as energy missing on the phase.
-- A stuck meter is recognised at its 4th identical reading, so the alarm comes 2 hours after it froze (honest meters repeat a reading up to 3 times in a row). Those 2 earlier hours stay as they were judged, and during them the frozen reading still goes into its phase's unexplained energy, so the phase can look like it's missing or gaining energy.
-- While a meter's reading is caught by a rule (missing, impossible or stuck) or is estimated, its phase's unexplained energy can't be computed, so that phase's homes aren't scored by the forest; the rules still judge them.
+- A stuck meter is recognised at its 4th identical reading, so the alarm comes 2 hours after it got stuck (honest meters repeat a reading up to 3 times in a row). Those 2 earlier hours stay as they were judged, and during them the stuck reading still goes into its phase's unexplained energy, so the phase can look like it's missing or gaining energy.
+- While a home's reading is caught by a rule (missing, impossible or stuck) or is estimated, its phase's unexplained energy can't be computed, so that phase's homes aren't scored by the forest; the rules still judge them.
 - One home's supply cut, recorded as 0 V while its phase has power, isn't named by a rule: the forest flags it (its voltage is far below its neighbours') and an operator decides (generally, a supply cut wouldn't send anything anyway so it would count as missing)
 - A problem the system misses feeds the usual. The median barely moves until the problem fills half of its values (about 2 weeks); after that, it looks normal to the features that use a usual. Its hours leave the usual within 4 weeks after it ends. The unexplained energy uses no usual, so a missed theft still shows as energy missing on the phase.
 - Learning has no forest yet, so it treats the history as mostly normal: a long problem hidden in the history is learned as normal. Likewise, a home's very first usual comes from hours nobody checked: a problem present from its first days becomes its usual.

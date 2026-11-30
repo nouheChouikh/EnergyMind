@@ -1,16 +1,16 @@
-"""The home table and the phase table: the two tables every later step reads (plan step 1).
+"""The homes table and the phases table: the two tables every later step reads (plan step 1).
 
 What it does: turns the utility's four inputs into
-  - the home table: one row per home and hour, with the home's phase, cable, contracted power,
+  - the homes table: one row per home and hour, with the home's phase, cable, contracted power,
     the hour's type of day and the reading;
-  - the phase table: one row per phase and hour, with what the transformer measured next to the sum
+  - the phases table: one row per phase and hour, with what the transformer measured next to the sum
     of what the phase's homes reported, how many homes reported, and the hour's type of day.
 
 Why it exists: every rule and column needs the same joins (which phase is this home on? is this hour a
 weekday?). Doing them once here means no later file redoes them or gets them wrong.
 
 Choices:
-  - The home table is a complete grid (every home at every hour): a reading that never arrived keeps its
+  - The homes table is a complete grid (every home at every hour): a reading that never arrived keeps its
     row with empty values, so it counts as missing instead of vanishing.
   - Timestamps become real dates at one precision, so text (CSV) and dates (parquet) join.
   - Only the needed columns are kept: anything else (period, temperature...) is left behind.
@@ -21,10 +21,10 @@ import pandas as pd  # tables
 
 from detector import settings  # phases and types of day
 from detector.data_formats import (  # the columns each table needs or produces
-    HOME_HOURS_COLUMNS,
+    HOMES_TABLE_COLUMNS,
     HOURLY_CONTEXT_COLUMNS,
-    METER_READINGS_COLUMNS,
-    PHASE_HOURS_COLUMNS,
+    HOME_READINGS_COLUMNS,
+    PHASES_TABLE_COLUMNS,
     STREET_WIRING_COLUMNS,
     TRANSFORMER_READINGS_COLUMNS,
 )
@@ -45,43 +45,43 @@ def day_types(hourly_context):
     context = hourly_context[HOURLY_CONTEXT_COLUMNS].copy()
     context["timestamp"] = to_timestamps(context["timestamp"])
     # A weekend day or a public holiday is a day off; holidays join weekends.
-    day_off = (context["is_weekend"] == 1) | (context["is_holiday"] == 1)
+    is_day_off = (context["is_weekend"] == 1) | (context["is_holiday"] == 1)
     weekday, weekend_or_holiday = settings.DAY_TYPES
-    context["day_type"] = day_off.map({False: weekday, True: weekend_or_holiday})
+    context["day_type"] = is_day_off.map({False: weekday, True: weekend_or_holiday})
     return context[["timestamp", "day_type"]]
 
 
-def build_home_hours(meter_readings, street_wiring, hourly_context):
-    """The home table: one row per home in the wiring and per hour in the context.
+def build_homes_table(home_readings, street_wiring, hourly_context):
+    """The homes table: one row per home in the wiring and per hour in the context.
 
     Each row carries the home's phase, cable and contracted power, the hour's type of day, and the reading.
     A reading that never arrived still gets its row, with kwh, voltage_v and current_a empty.
     """
-    # Every home paired with every hour (a "cross join"): the complete grid of rows the table must have.
+    # Every home paired with every hour (a "cross join"): the complete set of rows the table must have.
     wiring = street_wiring[STREET_WIRING_COLUMNS]
-    grid = wiring.merge(day_types(hourly_context), how="cross")
+    every_home_at_every_hour = wiring.merge(day_types(hourly_context), how="cross")
 
     # The readings, with their timestamps made comparable to the grid's.
-    readings = meter_readings[METER_READINGS_COLUMNS].copy()
+    readings = home_readings[HOME_READINGS_COLUMNS].copy()
     readings["timestamp"] = to_timestamps(readings["timestamp"])
 
     # Attach each reading to its row of the grid (a "left join": every grid row is kept;
     # rows without a reading keep empty values instead of disappearing).
-    table = grid.merge(readings, on=["home_id", "timestamp"], how="left")
+    table = every_home_at_every_hour.merge(readings, on=["home_id", "timestamp"], how="left")
 
     # A reading that never arrived is missing, not filled in by the utility: estimated = 0.
     table["estimated"] = table["estimated"].fillna(0).astype("int8")
 
     # Same order everywhere: home by home, then hour by hour; columns in the order of data_formats.py.
     table = table.sort_values(["home_id", "timestamp"], ignore_index=True)
-    return table[HOME_HOURS_COLUMNS]
+    return table[HOMES_TABLE_COLUMNS]
 
 
-def build_phase_hours(home_hours, transformer_readings):
-    """The phase table: one row per phase and hour, the transformer's measurement next to its homes' readings."""
+def build_phases_table(homes_table, transformer_readings):
+    """The phases table: one row per phase and hour, the transformer's measurement next to its homes' readings."""
     # The homes' side: for each hour and phase, add up what the homes reported.
     homes = (
-        home_hours.groupby(["timestamp", "phase"])
+        homes_table.groupby(["timestamp", "phase"])
         .agg(
             homes_kwh=("kwh", "sum"),  # sum of the kWh that arrived (empty values are skipped; 0 if none arrived)
             nb_homes_reporting=("kwh", "count"),  # number of homes whose kWh arrived (empty values aren't counted)
@@ -110,4 +110,4 @@ def build_phase_hours(home_hours, transformer_readings):
 
     # Same order everywhere: hour by hour, then phase by phase; columns in the order of data_formats.py.
     table = table.sort_values(["timestamp", "phase"], ignore_index=True)
-    return table[PHASE_HOURS_COLUMNS]
+    return table[PHASES_TABLE_COLUMNS]

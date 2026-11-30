@@ -2,7 +2,7 @@
 
 What it does:
   - fit_losses_regression: once, at learning, finds a and b of expected losses = a + b x E² for each phase.
-    E is the transformer's energy on the phase; the losses are E minus the sum of the phase's meters.
+    E is the transformer's energy on the phase; the losses are E minus the sum of the phase's homes' kWh.
   - expected_losses: live, every hour, gives each phase's expected losses at the new hour.
 
 Why it exists: phase_unexplained_energy (plan step 4) must know how much energy the cables normally lose. In it
@@ -10,14 +10,14 @@ Why it exists: phase_unexplained_energy (plan step 4) must know how much energy 
 grow with the square of the load, so a fixed allowance can't fit both quiet and busy hours.
 
 Choices:
-  - The fit learns only from clean hours: the transformer measured energy, every home on the phase sent its kWh,
-    and no rule finding touches that phase at that hour (a home's or the transformer's finding touches its phase;
-    a street finding touches all three). One broken reading can outweigh weeks of real losses, and a least-squares
-    line is pulled hardest by the biggest errors.
+  - The fit learns only from usable phase rows: one phase at one hour where the transformer measured energy, every
+    home on the phase sent its kWh, and no rule finding touches that phase at that hour (a home's or the
+    transformer's finding touches its phase; a street finding touches all three). One broken reading can outweigh
+    weeks of real losses, and a least-squares line is pulled hardest by the biggest errors.
   - It's a linear regression on E² (scikit-learn's LinearRegression): a straight line drawn against E² instead of
     E. Only its two numbers, a and b, are kept, so the saved model stays plain numbers.
   - The fit stops with an error naming the phase when b isn't positive (losses that don't grow with the load
-    aren't physical) or when a phase has no usable hour (e.g. one of its meters never reported).
+    aren't physical) or when a phase has no usable phase row (e.g. one of its homes' meters never reported).
   - No energy sent, nothing lost: expected losses are 0 when E is 0. An empty or negative E is a broken reading
     (the transformer rule catches it), so it has no expected losses: the answer is empty.
 """
@@ -33,25 +33,26 @@ from detector.data_formats import LOSSES_FIT_COLUMNS  # the fit's columns: phase
 # =============================================================================
 # THE FIT (once, at learning)
 # =============================================================================
-def fit_losses_regression(phase_hours, rule_findings):
-    """a and b of expected losses = a + b x E², for each phase, learned from the clean hours only.
+def fit_losses_regression(phases_table, rule_findings):
+    """a and b of expected losses = a + b x E², for each phase, learned from the usable phase rows only.
 
-    phase_hours: the phase table's rows for the learning hours (one row per phase and hour).
+    phases_table: the phases table's rows for the learning hours (one row per phase and hour).
     rule_findings: the rules' findings for those same hours (the table rules/findings.py writes).
     Returns a table with the columns of LOSSES_FIT_COLUMNS: one row per phase, A then B then C.
-    Raises ValueError, naming the phase, if a phase has no usable hour or its b isn't positive.
+    Raises ValueError, naming the phase, if a phase has no usable phase row or its b isn't positive.
     """
-    usable = usable_hours(phase_hours, rule_findings)  # the rows the fit may learn from
+    # Every phase's usable rows, before they're split by phase below.
+    all_usable_phase_rows = usable_phase_rows(phases_table, rule_findings)
     fit_rows = []  # one row (a dictionary) per phase, turned into a table at the end
     for phase in settings.PHASES:
-        one_phase = usable[usable["phase"] == phase]  # this phase's usable rows
+        one_phase = all_usable_phase_rows[all_usable_phase_rows["phase"] == phase]  # this phase's usable rows
         if one_phase.empty:
             raise ValueError(
-                f"phase {phase} has no usable hour to fit its losses (no complete hour that no rule caught): "
-                "a meter on it may never have reported"
+                f"phase {phase} has no usable phase row to fit its losses (no complete hour that no rule caught): "
+                "a home's meter on it may never have reported"
             )
         energy = one_phase["transformer_kwh"]  # E: what the transformer sent on this phase, each hour
-        losses = energy - one_phase["homes_kwh"]  # what the meters didn't receive: lost in the cables
+        losses = energy - one_phase["homes_kwh"]  # what the homes' meters didn't record: lost in the cables
         # scikit-learn wants its input as a table, one column per input: here a single column, E².
         energy_squared = (energy**2).to_frame()
         # The straight line through the points (E², losses): losses = a + b x E².
@@ -65,46 +66,46 @@ def fit_losses_regression(phase_hours, rule_findings):
 
 
 # =============================================================================
-# WHICH HOURS THE FIT LEARNS FROM
+# WHICH PHASE ROWS THE FIT LEARNS FROM
 # =============================================================================
-def usable_hours(phase_hours, rule_findings):
-    """The phase table's rows the fit may learn from: complete hours that no rule finding touches."""
+def usable_phase_rows(phases_table, rule_findings):
+    """The phases table's rows the fit may learn from: complete hours that no rule finding touches."""
     # Complete: the transformer measured energy, and every home on the phase sent its kWh.
-    is_energy_measured = phase_hours["transformer_kwh"] > 0  # an empty value fails "> 0" too
-    has_every_home_reported = phase_hours["nb_homes_reporting"] == phase_hours["nb_homes_on_phase"]
+    is_energy_measured = phases_table["transformer_kwh"] > 0  # an empty value fails "> 0" too
+    has_every_home_reported = phases_table["nb_homes_reporting"] == phases_table["nb_homes_on_phase"]
     is_complete = is_energy_measured & has_every_home_reported
 
     # Touched: go through the findings one at a time, and mark the rows each one concerns.
-    is_touched = pd.Series(False, index=phase_hours.index)  # nothing marked yet
+    is_touched = pd.Series(False, index=phases_table.index)  # nothing marked yet
     for finding in rule_findings.itertuples():  # one finding at a time: finding.timestamp, finding.phase...
-        is_same_hour = phase_hours["timestamp"] == finding.timestamp
+        is_same_hour = phases_table["timestamp"] == finding.timestamp
         if pd.isna(finding.phase):
             # A street finding has no phase: it concerns all three phases at its hour.
             is_touched = is_touched | is_same_hour
         else:
             # A home's, the transformer's or an outage's finding concerns only its own phase.
-            is_touched = is_touched | (is_same_hour & (phase_hours["phase"] == finding.phase))
+            is_touched = is_touched | (is_same_hour & (phases_table["phase"] == finding.phase))
 
-    return phase_hours[is_complete & ~is_touched]  # "~" means "not": complete and not touched
+    return phases_table[is_complete & ~is_touched]  # "~" means "not": complete and not touched
 
 
 # =============================================================================
 # EXPECTED LOSSES (live, every hour)
 # =============================================================================
-def expected_losses(new_hour_phase, losses_fit):
-    """Each phase's expected cable losses at the new hour, in kWh: one value per row of new_hour_phase, in order.
+def expected_losses(new_hour_phases, losses_fit):
+    """Each phase's expected cable losses at the new hour, in kWh: one value per row of new_hour_phases, in order.
 
-    new_hour_phase: the phase table's rows for the hour being checked (one row per phase).
+    new_hour_phases: the phases table's rows for the hour being checked (one row per phase).
     losses_fit: the fit's table (one row per phase: phase, a, b), as learning returned it.
     """
-    energy = new_hour_phase["transformer_kwh"]  # E, for each phase row
+    energy = new_hour_phases["transformer_kwh"]  # E, for each phase row
     # Each row's own a and b, looked up in the fit by the row's phase.
     fit_by_phase = losses_fit.set_index("phase")  # the fit, findable by phase
-    a = new_hour_phase["phase"].map(fit_by_phase["a"])
-    b = new_hour_phase["phase"].map(fit_by_phase["b"])
+    a = new_hour_phases["phase"].map(fit_by_phase["a"])
+    b = new_hour_phases["phase"].map(fit_by_phase["b"])
     # One answer per row, by case:
     #   energy sent (E above 0)   ->  the formula, a + b x E²
     #   no energy sent (E is 0)   ->  0: nothing was lost
     #   empty or negative E       ->  empty: a broken reading has no expected losses
     answers = np.select([energy > 0, energy == 0], [a + b * energy**2, 0.0], default=np.nan)
-    return pd.Series(answers, index=new_hour_phase.index)
+    return pd.Series(answers, index=new_hour_phases.index)

@@ -4,5 +4,6 @@ It never runs on its own: callers (evaluation now, the operator app's backend la
 and get results back.
 """
 
-# Front door: the public functions (learn, start_memory, check_hour, apply_operator_decision,
-# save_model, load_model) are imported here as each part is built.
+# Front door: the public functions (learn, check_hour, apply_operator_decision, save_model, load_model)
+# are imported here as each part is built. There is no start_memory: the first memory comes inside the
+# trained model.

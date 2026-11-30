@@ -9,10 +9,10 @@ Why it exists: trust decides what the usuals learn from. If a caught reading sli
 feed a usual, and every later hour would be compared with a polluted "normal".
 
 Choices:
-  - Findings are planted by hand (with finding() below), so each test holds exactly the finding it needs. Trust reads
-    only the findings, so the street's readings stay honest.
-  - finding() and findings_table() are copied from test_features.py (the losses tests use them too): about ten lines,
-    simpler than a shared helper file.
+  - Findings are planted by hand (with make_finding() below), so each test holds exactly the finding it needs.
+    Trust reads only the findings, so the street's readings stay honest.
+  - make_finding() and make_findings_table() are copied from test_features.py (the losses tests use them too):
+    about ten lines, simpler than a shared helper file. A helper that builds test data starts with make_.
   - The scorable rows and the trust states read only a few columns, so their tests write small tables by hand: each
     row holds exactly the case it tests.
   - The expected trust states are written out ("trusted", "untrusted", "unchecked") rather than imported, so a
@@ -33,11 +33,11 @@ from detector import settings  # the scope and verdict names a finding is writte
 from detector import trust  # the code being tested, called through its file (e.g. trust.is_home_untrusted_by_rules)
 from detector.data_formats import (  # the tables' columns
     FOREST_TABLE_COLUMNS,
-    HOME_HOURS_COLUMNS,
-    PHASE_HOURS_COLUMNS,
+    HOMES_TABLE_COLUMNS,
+    PHASES_TABLE_COLUMNS,
     RULE_FINDINGS_COLUMNS,
 )
-from detector.preparation.tables import build_phase_hours  # builds the phase table from the made-up street
+from detector.preparation.tables import build_phases_table  # builds the phases table from the made-up street
 
 
 # =============================================================================
@@ -50,7 +50,7 @@ ALL_HOMES = {"H1", "H2", "H3", "H4", "H5", "H6"}  # every home of the made-up st
 ALL_PHASES = {"A", "B", "C"}
 
 
-def finding(hour, scope, verdict, phase=None, home_id=None):
+def make_finding(hour, scope, verdict, phase=None, home_id=None):
     """One rule finding, as a row of the findings table.
 
     Written out here rather than produced by the rules, so a test can plant exactly the finding it needs.
@@ -59,32 +59,32 @@ def finding(hour, scope, verdict, phase=None, home_id=None):
     return {"timestamp": hour, "scope": scope, "phase": phase, "home_id": home_id, "verdict": verdict}
 
 
-def findings_table(findings):
-    """A findings table holding the findings in this list; findings_table([]) means no rule fired."""
+def make_findings_table(findings):
+    """A findings table holding the findings in this list; make_findings_table([]) means no rule fired."""
     return pd.DataFrame(findings, columns=RULE_FINDINGS_COLUMNS)
 
 
-def street_at_trust_hour(home_hours, transformer_readings):
+def make_street_at_trust_hour(homes_table, transformer_readings):
     """The made-up street at TRUST_HOUR, as the live system sees a new hour: its home rows and its phase rows."""
-    phase_hours = build_phase_hours(home_hours, transformer_readings)  # the phase table, built the real way
-    new_hour_home = home_hours[home_hours["timestamp"] == TRUST_HOUR]
-    new_hour_phase = phase_hours[phase_hours["timestamp"] == TRUST_HOUR]
-    return new_hour_home, new_hour_phase
+    phases_table = build_phases_table(homes_table, transformer_readings)  # the phases table, built the real way
+    new_hour_homes = homes_table[homes_table["timestamp"] == TRUST_HOUR]
+    new_hour_phases = phases_table[phases_table["timestamp"] == TRUST_HOUR]
+    return new_hour_homes, new_hour_phases
 
 
-def names_untrusted_by_rules(home_hours, transformer_readings, findings):
+def names_untrusted_by_rules(homes_table, transformer_readings, findings):
     """The homes and the phases the rules make untrusted at TRUST_HOUR, given these findings.
 
     Returns two sets of names, e.g. ({"H3"}, set()) when only H3 is untrusted.
     """
-    new_hour_home, new_hour_phase = street_at_trust_hour(home_hours, transformer_readings)
-    rule_findings = findings_table(findings)
+    new_hour_homes, new_hour_phases = make_street_at_trust_hour(homes_table, transformer_readings)
+    rule_findings = make_findings_table(findings)
     # The code being tested answers True or False for each row.
-    is_home_untrusted_by_rules = trust.is_home_untrusted_by_rules(new_hour_home, rule_findings)
-    is_phase_untrusted_by_rules = trust.is_phase_untrusted_by_rules(new_hour_phase, rule_findings)
+    is_home_untrusted_by_rules = trust.is_home_untrusted_by_rules(new_hour_homes, rule_findings)
+    is_phase_untrusted_by_rules = trust.is_phase_untrusted_by_rules(new_hour_phases, rule_findings)
     # Keep the names of the rows answered True.
-    untrusted_homes = set(new_hour_home.loc[is_home_untrusted_by_rules, "home_id"])
-    untrusted_phases = set(new_hour_phase.loc[is_phase_untrusted_by_rules, "phase"])
+    untrusted_homes = set(new_hour_homes.loc[is_home_untrusted_by_rules, "home_id"])
+    untrusted_phases = set(new_hour_phases.loc[is_phase_untrusted_by_rules, "phase"])
     return untrusted_homes, untrusted_phases
 
 
@@ -92,75 +92,75 @@ def names_untrusted_by_rules(home_hours, transformer_readings, findings):
 # WHAT THE RULES MAKE UNTRUSTED AT THE NEW HOUR
 # =============================================================================
 # ----------------------------------------------------------------------------- no finding
-def test_untrusted_by_rules_nothing_without_findings(home_hours, transformer_readings):
+def test_untrusted_by_rules_nothing_without_findings(homes_table, transformer_readings):
     """When no rule fired, the rules untrust nothing: one answer per row, and every answer is False."""
     # Prepare: the street at Friday 12:00, and an empty findings table.
-    new_hour_home, new_hour_phase = street_at_trust_hour(home_hours, transformer_readings)
-    no_findings = findings_table([])
+    new_hour_homes, new_hour_phases = make_street_at_trust_hour(homes_table, transformer_readings)
+    no_findings = make_findings_table([])
     # Run: both functions.
-    is_home_untrusted_by_rules = trust.is_home_untrusted_by_rules(new_hour_home, no_findings)
-    is_phase_untrusted_by_rules = trust.is_phase_untrusted_by_rules(new_hour_phase, no_findings)
+    is_home_untrusted_by_rules = trust.is_home_untrusted_by_rules(new_hour_homes, no_findings)
+    is_phase_untrusted_by_rules = trust.is_phase_untrusted_by_rules(new_hour_phases, no_findings)
     # Check: 6 answers for the 6 homes and 3 for the 3 phases, every one False.
     assert list(is_home_untrusted_by_rules) == [False] * 6
     assert list(is_phase_untrusted_by_rules) == [False] * 3
 
 
 # ----------------------------------------------------------------------------- one finding at a time
-def test_untrusted_by_rules_home_finding_untrusts_only_that_home(home_hours, transformer_readings):
+def test_untrusted_by_rules_home_finding_untrusts_only_that_home(homes_table, transformer_readings):
     """A home problem untrusts only that home: its phase row stays, since the transformer's reading is fine."""
     # Prepare: H3, a home on phase B, is caught stuck.
-    stuck = finding(TRUST_HOUR, settings.SCOPE_HOME, settings.VERDICT_STUCK, phase="B", home_id="H3")
+    stuck = make_finding(TRUST_HOUR, settings.SCOPE_HOME, settings.VERDICT_STUCK, phase="B", home_id="H3")
     # Run and check: only H3 is untrusted; no phase row is.
-    assert names_untrusted_by_rules(home_hours, transformer_readings, [stuck]) == ({"H3"}, set())
+    assert names_untrusted_by_rules(homes_table, transformer_readings, [stuck]) == ({"H3"}, set())
 
 
-def test_untrusted_by_rules_transformer_problem_untrusts_only_its_phase_row(home_hours, transformer_readings):
+def test_untrusted_by_rules_transformer_problem_untrusts_only_its_phase_row(homes_table, transformer_readings):
     """A broken transformer reading untrusts its phase row only: the homes' own readings are fine."""
     # Prepare: the transformer's reading on phase A is broken.
-    broken = finding(TRUST_HOUR, settings.SCOPE_TRANSFORMER, settings.VERDICT_REFERENCE_METER, phase="A")
+    broken = make_finding(TRUST_HOUR, settings.SCOPE_TRANSFORMER, settings.VERDICT_TRANSFORMER_METER, phase="A")
     # Run and check: no home is untrusted; only phase A's row is.
-    assert names_untrusted_by_rules(home_hours, transformer_readings, [broken]) == (set(), {"A"})
+    assert names_untrusted_by_rules(homes_table, transformer_readings, [broken]) == (set(), {"A"})
 
 
-def test_untrusted_by_rules_phase_outage_untrusts_its_homes_and_phase_row(home_hours, transformer_readings):
+def test_untrusted_by_rules_phase_outage_untrusts_its_homes_and_phase_row(homes_table, transformer_readings):
     """An outage untrusts everything it touches: every home on the phase, and the phase row.
 
     The covered homes have no finding row of their own (findings.py writes one row for the whole outage), so this
     also checks that the outage's phase is read.
     """
     # Prepare: phase C is out.
-    outage = finding(TRUST_HOUR, settings.SCOPE_PHASE, settings.VERDICT_OUTAGE_PHASE, phase="C")
+    outage = make_finding(TRUST_HOUR, settings.SCOPE_PHASE, settings.VERDICT_OUTAGE_PHASE, phase="C")
     # Run and check: H5 and H6 (the homes on C) and phase C's row are untrusted.
-    assert names_untrusted_by_rules(home_hours, transformer_readings, [outage]) == ({"H5", "H6"}, {"C"})
+    assert names_untrusted_by_rules(homes_table, transformer_readings, [outage]) == ({"H5", "H6"}, {"C"})
 
 
-def test_untrusted_by_rules_street_outage_untrusts_everything(home_hours, transformer_readings):
+def test_untrusted_by_rules_street_outage_untrusts_everything(homes_table, transformer_readings):
     """A street outage touches the whole street: every home and every phase row is untrusted."""
     # Prepare: all three phases are out (one street finding, with no phase).
-    outage = finding(TRUST_HOUR, settings.SCOPE_STREET, settings.VERDICT_OUTAGE_STREET)
+    outage = make_finding(TRUST_HOUR, settings.SCOPE_STREET, settings.VERDICT_OUTAGE_STREET)
     # Run and check: every home and every phase row is untrusted.
-    assert names_untrusted_by_rules(home_hours, transformer_readings, [outage]) == (ALL_HOMES, ALL_PHASES)
+    assert names_untrusted_by_rules(homes_table, transformer_readings, [outage]) == (ALL_HOMES, ALL_PHASES)
 
 
-def test_untrusted_by_rules_all_meters_missing_untrusts_homes_not_phases(home_hours, transformer_readings):
+def test_untrusted_by_rules_all_meters_missing_untrusts_homes_not_phases(homes_table, transformer_readings):
     """All meters missing untrusts every home, but no phase row: the data link failed, not the transformer.
 
     Readings that slip through a failing collection system can't be trusted, but the transformer's reading arrived.
     """
     # Prepare: the street's meters went silent (one street finding, with no phase).
-    silent = finding(TRUST_HOUR, settings.SCOPE_STREET, settings.VERDICT_MISSING_ALL)
+    silent = make_finding(TRUST_HOUR, settings.SCOPE_STREET, settings.VERDICT_MISSING_ALL)
     # Run and check: every home is untrusted; no phase row is.
-    assert names_untrusted_by_rules(home_hours, transformer_readings, [silent]) == (ALL_HOMES, set())
+    assert names_untrusted_by_rules(homes_table, transformer_readings, [silent]) == (ALL_HOMES, set())
 
 
 # ----------------------------------------------------------------------------- several findings at once
-def test_untrusted_by_rules_findings_add_up(home_hours, transformer_readings):
+def test_untrusted_by_rules_findings_add_up(homes_table, transformer_readings):
     """Several findings in the same hour add up: each one untrusts what it touches."""
     # Prepare: phase C is out and H3 (on phase B) is stuck, written in the order findings.py writes them.
-    outage = finding(TRUST_HOUR, settings.SCOPE_PHASE, settings.VERDICT_OUTAGE_PHASE, phase="C")
-    stuck = finding(TRUST_HOUR, settings.SCOPE_HOME, settings.VERDICT_STUCK, phase="B", home_id="H3")
+    outage = make_finding(TRUST_HOUR, settings.SCOPE_PHASE, settings.VERDICT_OUTAGE_PHASE, phase="C")
+    stuck = make_finding(TRUST_HOUR, settings.SCOPE_HOME, settings.VERDICT_STUCK, phase="B", home_id="H3")
     # Run and check: H3 for its own finding, H5 and H6 for the outage; only phase C's row.
-    assert names_untrusted_by_rules(home_hours, transformer_readings, [outage, stuck]) == ({"H3", "H5", "H6"}, {"C"})
+    assert names_untrusted_by_rules(homes_table, transformer_readings, [outage, stuck]) == ({"H3", "H5", "H6"}, {"C"})
 
 
 # =============================================================================
@@ -168,7 +168,7 @@ def test_untrusted_by_rules_findings_add_up(home_hours, transformer_readings):
 # =============================================================================
 # These tests write their tables by hand, at TRUST_HOUR. pd.DataFrame(rows, columns=...) makes a table holding the
 # rows given, with exactly the columns named.
-def home_row(home_id, phase, estimated=0):
+def make_home_row(home_id, phase, estimated=0):
     """One home row of the new hour. Only the home, its phase and its estimated flag (1 = the utility filled the
     value in itself) matter here; the other columns hold ordinary values."""
     return {
@@ -185,7 +185,7 @@ def home_row(home_id, phase, estimated=0):
     }
 
 
-def phase_row(phase):
+def make_phase_row(phase):
     """One phase row of the new hour. Only the phase matters here; the other columns hold ordinary values."""
     return {
         "timestamp": TRUST_HOUR,
@@ -199,7 +199,7 @@ def phase_row(phase):
     }
 
 
-def forest_table_row(home_id, consumption_vs_usual=1.0, voltage_gap_with_neighbours_vs_usual=0.0,
+def make_forest_table_row(home_id, consumption_vs_usual=1.0, voltage_gap_with_neighbours_vs_usual=0.0,
                      phase_unexplained_energy=0.0, transformer_voltage_vs_usual=0.0):
     """One row of the forest table at the new hour: every feature filled in with an ordinary value, unless given
     (np.nan: empty)."""
@@ -221,15 +221,17 @@ def test_is_home_row_scorable_leaves_out_caught_and_estimated_readings():
     """The forest can score a row the rules didn't untrust, that was measured, with all five features. A caught
     reading is broken, and an estimated one is the utility's guess: neither is scored."""
     # Prepare: the rules caught H1, H2's reading is estimated, H3 is neither; all three have every feature filled in.
-    new_hour_home = pd.DataFrame(
-        [home_row("H1", "A"), home_row("H2", "A", estimated=1), home_row("H3", "A")], columns=HOME_HOURS_COLUMNS
+    new_hour_homes = pd.DataFrame(
+        [make_home_row("H1", "A"), make_home_row("H2", "A", estimated=1), make_home_row("H3", "A")],
+        columns=HOMES_TABLE_COLUMNS,
     )
     forest_table = pd.DataFrame(
-        [forest_table_row("H1"), forest_table_row("H2"), forest_table_row("H3")], columns=FOREST_TABLE_COLUMNS
+        [make_forest_table_row("H1"), make_forest_table_row("H2"), make_forest_table_row("H3")],
+        columns=FOREST_TABLE_COLUMNS,
     )
     is_home_untrusted_by_rules = pd.Series([True, False, False])  # the rules untrusted H1 only
     # Run.
-    is_home_row_scorable = trust.is_home_row_scorable(new_hour_home, is_home_untrusted_by_rules, forest_table)
+    is_home_row_scorable = trust.is_home_row_scorable(new_hour_homes, is_home_untrusted_by_rules, forest_table)
     # Check: no for H1 (caught), no for H2 (estimated), yes for H3.
     assert list(is_home_row_scorable) == [False, False, True]
 
@@ -248,13 +250,13 @@ def test_is_home_row_scorable_leaves_out_caught_and_estimated_readings():
 def test_is_home_row_scorable_says_no_when_a_feature_is_empty(empty_feature):
     """A measured row the rules didn't untrust still can't be scored if any one of its features is empty."""
     # Prepare: H1, measured, with this one feature empty; the rules untrusted nobody.
-    new_hour_home = pd.DataFrame([home_row("H1", "A")], columns=HOME_HOURS_COLUMNS)
-    h1_forest_table_row = forest_table_row("H1")
+    new_hour_homes = pd.DataFrame([make_home_row("H1", "A")], columns=HOMES_TABLE_COLUMNS)
+    h1_forest_table_row = make_forest_table_row("H1")
     h1_forest_table_row[empty_feature] = np.nan  # this one feature couldn't be computed
     forest_table = pd.DataFrame([h1_forest_table_row], columns=FOREST_TABLE_COLUMNS)
     is_home_untrusted_by_rules = pd.Series([False])
     # Run.
-    is_home_row_scorable = trust.is_home_row_scorable(new_hour_home, is_home_untrusted_by_rules, forest_table)
+    is_home_row_scorable = trust.is_home_row_scorable(new_hour_homes, is_home_untrusted_by_rules, forest_table)
     # Check: no.
     assert list(is_home_row_scorable) == [False]
 
@@ -272,30 +274,30 @@ def test_home_trust_states_during_learning_follow_the_four_cases():
     #   H3: measured, every feature filled in
     #   H4: measured, but its phase_unexplained_energy is empty (e.g. a meter on its phase was caught)
     #   H5: measured, but it has no usual yet, so consumption_vs_usual is empty
-    new_hour_home = pd.DataFrame(
+    new_hour_homes = pd.DataFrame(
         [
-            home_row("H1", "A", estimated=1),
-            home_row("H2", "A", estimated=1),
-            home_row("H3", "B"),
-            home_row("H4", "C"),
-            home_row("H5", "C"),
+            make_home_row("H1", "A", estimated=1),
+            make_home_row("H2", "A", estimated=1),
+            make_home_row("H3", "B"),
+            make_home_row("H4", "C"),
+            make_home_row("H5", "C"),
         ],
-        columns=HOME_HOURS_COLUMNS,
+        columns=HOMES_TABLE_COLUMNS,
     )
     forest_table = pd.DataFrame(
         [
-            forest_table_row("H1"),
-            forest_table_row("H2", consumption_vs_usual=np.nan),
-            forest_table_row("H3"),
-            forest_table_row("H4", phase_unexplained_energy=np.nan),
-            forest_table_row("H5", consumption_vs_usual=np.nan),
+            make_forest_table_row("H1"),
+            make_forest_table_row("H2", consumption_vs_usual=np.nan),
+            make_forest_table_row("H3"),
+            make_forest_table_row("H4", phase_unexplained_energy=np.nan),
+            make_forest_table_row("H5", consumption_vs_usual=np.nan),
         ],
         columns=FOREST_TABLE_COLUMNS,
     )
     is_home_untrusted_by_rules = pd.Series([True, False, False, False, False])  # the rules untrusted H1 only
     # Run.
     home_trust_states_during_learning = trust.home_trust_states_during_learning(
-        new_hour_home, is_home_untrusted_by_rules, forest_table
+        new_hour_homes, is_home_untrusted_by_rules, forest_table
     )
     # Check, home by home: H1 untrusted (case 1), H2 trusted (case 2), H3 trusted (case 3), H4 and H5 unchecked.
     assert list(home_trust_states_during_learning) == ["untrusted", "trusted", "trusted", "unchecked", "unchecked"]
@@ -309,22 +311,24 @@ def test_phase_trust_states_during_learning_follow_the_three_cases():
     #   A: the rules untrusted it (e.g. its transformer meter is broken), so both its phase features are empty
     #   B: it has no usual voltage yet (the first days), so its transformer voltage feature is empty
     #   C: its unexplained energy is empty (a meter on C was caught), but its transformer voltage feature is filled in
-    new_hour_phase = pd.DataFrame([phase_row("A"), phase_row("B"), phase_row("C")], columns=PHASE_HOURS_COLUMNS)
-    new_hour_home = pd.DataFrame(
-        [home_row("H1", "A"), home_row("H2", "B"), home_row("H3", "C")], columns=HOME_HOURS_COLUMNS
+    new_hour_phases = pd.DataFrame(
+        [make_phase_row("A"), make_phase_row("B"), make_phase_row("C")], columns=PHASES_TABLE_COLUMNS
+    )
+    new_hour_homes = pd.DataFrame(
+        [make_home_row("H1", "A"), make_home_row("H2", "B"), make_home_row("H3", "C")], columns=HOMES_TABLE_COLUMNS
     )
     forest_table = pd.DataFrame(
         [
-            forest_table_row("H1", phase_unexplained_energy=np.nan, transformer_voltage_vs_usual=np.nan),
-            forest_table_row("H2", transformer_voltage_vs_usual=np.nan),
-            forest_table_row("H3", phase_unexplained_energy=np.nan),
+            make_forest_table_row("H1", phase_unexplained_energy=np.nan, transformer_voltage_vs_usual=np.nan),
+            make_forest_table_row("H2", transformer_voltage_vs_usual=np.nan),
+            make_forest_table_row("H3", phase_unexplained_energy=np.nan),
         ],
         columns=FOREST_TABLE_COLUMNS,
     )
     is_phase_untrusted_by_rules = pd.Series([True, False, False])  # the rules untrusted phase A only
     # Run.
     phase_trust_states_during_learning = trust.phase_trust_states_during_learning(
-        new_hour_phase, new_hour_home, is_phase_untrusted_by_rules, forest_table
+        new_hour_phases, new_hour_homes, is_phase_untrusted_by_rules, forest_table
     )
     # Check: A untrusted (case 1), B unchecked (case 2), C trusted (its empty unexplained energy plays no part).
     assert list(phase_trust_states_during_learning) == ["untrusted", "unchecked", "trusted"]

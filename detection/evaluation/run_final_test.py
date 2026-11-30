@@ -10,7 +10,7 @@ detection/outputs/final_test_results/ already exists. Writes detection/outputs/f
 # To be built:
 # 1. stop if detection/outputs/final_test_results/ already exists (the final test runs once)
 # 2. load the trained model from detection/outputs/saved_model/, with the confidence table from practice
-# 3. start_memory() from the last 28 days of 2018
+# 3. take the first memory stored in the trained model (2018's last 28 days and last usuals)
 # 4. replay every hour of 2019 in order through check_hour() (shared/replay.py)
 # 5. keep only the final-test months and match their incidents with the answer key (shared/answer_matching.py)
 # 6. compute the measures (shared/measures.py), held-out problems included, run the threshold baseline

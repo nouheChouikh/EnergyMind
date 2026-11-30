@@ -24,13 +24,12 @@ detection/
 │   ├── __init__.py                 front door: the functions callers use
 │   ├── settings.py                 every value chosen by people
 │   ├── data_formats.py             what goes in (one hour of readings) and what comes out
-│   ├── memory.py                   what is carried from one hour to the next
 │   ├── trained_model.py            what learning produced, plus what is stored with it; save and load
-│   ├── learning.py                 learn(): normal history → trained model
-│   ├── hourly_check.py             start_memory() and check_hour(): one hour → results
+│   ├── learning.py                 learn(): normal history → trained model, with the first memory
+│   ├── hourly_check.py             check_hour(): the new hour + the memory the caller keeps → results
 │   ├── trust.py                    which home and phase rows may feed "usual"
 │   ├── preparation/                tables.py, input_checks.py
-│   ├── rules/                      meter_rules.py, street_rules.py, findings.py (all rules, in order)
+│   ├── rules/                      home_rules.py, street_rules.py, findings.py (all rules, in order)
 │   ├── features/                   losses_regression.py, usual.py, voltage_gap_with_neighbours.py, forest_table.py
 │   ├── forest/                     forest_training.py, forest_scoring.py
 │   ├── diagnosis/                  shap_reasons.py, verdict_patterns.py, home_naming.py
@@ -44,8 +43,8 @@ detection/
 │                                   threshold_baseline, report_writing
 ├── outputs/                        generated: saved_model/, practice_results/, final_test_results/
 └── tests/                          conftest.py (shared test data), test_boundaries.py, and one test file
-                                    per part: preparation, rules, features, trust, forest, diagnosis,
-                                    incidents, feedback, hourly_check, answer_matching
+                                    per part, added as each part is built: preparation, rules, features,
+                                    trust, learning so far
 ```
 
 ## Where each plan step lives
@@ -60,7 +59,7 @@ detection/
 | 6. Explain and diagnose each flag | `detector/diagnosis/` |
 | 7. Incidents, scores, explanation card | `detector/incidents/` |
 | 8. Operators and feedback | `detector/feedback/` |
-| 9. The hourly loop | `detector/hourly_check.py` handles one hour; the loop over hours is `evaluation/shared/replay.py` now, the operator app's backend later |
+| 9. The hourly loop | `detector/hourly_check.py` handles one hour; the loop over hours, which keeps the memory, is `evaluation/shared/replay.py` now, the operator app's backend later |
 | 10. Learning, practice, final test | `detector/learning.py` and the three `evaluation/run_*.py` scripts |
 | 11. Later improvements | not built yet |
 
@@ -100,19 +99,25 @@ Two words, used the same way everywhere: a **step** is one of the 11 steps of `d
 |---|---|---|---|---|
 | 1 | preparation and rules | 1, 2 | `detector/preparation/`, `detector/rules/` | **built** |
 | 2 | losses, trust, usual, the five features | 3, 4 | `detector/features/`, `detector/trust.py` | **built** |
-| 3 | the forest | 5 | `detector/forest/` | |
-| 4 | learning and the first saved model | 10 (learning) | `detector/learning.py`, `detector/trained_model.py`, `evaluation/run_learning.py` | |
+| 3 | the replay of the learning year: 2018 hour by hour, giving each hour's forest table rows and trust states; then the remaining real-data checks on 2018 | 10 (learning) | `detector/learning.py` | **built** |
+| 4 | the forest and the trained model: train the forest on the replay's rows, choose the number of trees, set T, score rows; save the trained model with the first memory (the last 28 days of 2018 and the last usuals) | 5, 10 (learning) | `detector/forest/`, `detector/trained_model.py`, `evaluation/run_learning.py` | |
 | 5 | diagnosis | 6 | `detector/diagnosis/` | |
 | 6 | incidents, confidence, cards | 7 | `detector/incidents/` | |
-| 7 | memory and the hourly check | 9 | `detector/memory.py`, `detector/hourly_check.py` | |
+| 7 | the hourly check | 9 | `detector/hourly_check.py` | |
 | 8 | practice | 10 (practice) | `evaluation/run_practice.py` | |
 | 9 | feedback | 8 | `detector/feedback/` | |
 | 10 | the final test, at the very end | 10 (final test) | `evaluation/run_final_test.py` | |
 
-Part 1 is built and tested: the home and phase tables, the input checks, and the definition rules, combined by `rules/findings.py` into one table of findings per hour. Every rule is built for live use: it judges the new hour from the new hour plus the memory. The `evaluation/` scripts don't do anything yet; they start working with part 4.
+Part 1 is built and tested: the homes and phases tables, the input checks, and the definition rules, combined by `rules/findings.py` into one table of findings per hour. Every rule is built for live use: it judges the new hour from the new hour plus the memory. The `evaluation/` scripts don't do anything yet; they start working with part 4.
 
-Part 2 is built and tested: the losses formula, the usuals (a home's first usual also counts its unchecked hours), each home's voltage gap with its neighbours, the five features and the forest table (`features/`), and the trust states during learning (`trust.py`). Checked on the real 2018:
-- the losses formula, expected losses = a + b × energy², fitted per phase: b is above 0 on every phase, so the cables' losses grow with the load;
+Part 2 is built and tested: the losses fit, the usuals (a home's first usual also counts its unchecked hours), each home's voltage gap with its neighbours, the five features and the forest table (`features/`), and the trust states during learning (`trust.py`). Checked on the real 2018:
+- the losses fit, expected losses = a + b × energy², fitted per phase: b is above 0 on every phase, so the cables' losses grow with the load;
 - `phase_unexplained_energy` = (energy the transformer sent − energy the homes' meters recorded − expected losses) ÷ energy sent × 100. That is the formula's error (real losses − expected losses) as a share of the energy sent. On honest hours it stays within about ±0.75% for 98 hours out of 100, and every month's middle value is near 0%.
 
-Still to check on the real 2018, once learning's hour-by-hour replay is built (part 4): the 0.05 kWh minimum under the consumption usual, the other features' normal range, and how many hours end up unchecked.
+Part 3 is built and tested: `learning.py` runs the rules on every hour of the learning year (each hour with the 28 days before it as its memory), then replays the year hour by hour through the same functions as live (except trust, decided by the learning rule since there's no forest yet), carrying the memory and the last usuals from one hour to the next. It returns every hour's home rows with their gap and trust, every hour's phase rows with their trust, the forest table lined up row by row with the home rows, and the last usuals; the last 28 days and the last usuals are the first memory used by "2019 practice". Checked on the real 2018 (about 25 minutes):
+- the forest will train on 606,450 complete rows (trusted, measured, from 29 January);
+- the 0.05 kWh minimum under the consumption usual replaced the usual on 3.25% of them, mostly at night, and the year's biggest ratios are real big uses, not tiny usuals (the justification is in `detection_plan.md`, with the five features);
+- each feature sits around its "as usual" value: consumption 0.99, the two voltage features 0 V, the unexplained energy 0% (as in part 2's check);
+- 1.6% of the home rows are unchecked: the first 6 days of January (no usual yet) and 3 rows at the October clock change; none is untrusted.
+
+To decide in part 4: whether `consumption_vs_usual`, which gives drops much less room than rises, should be taken as a log or capped (the open question in `detection_plan.md`, with the forest).

@@ -35,18 +35,18 @@ from detector import settings  # the 28 days, the minimum of 3 values, the trust
 # =============================================================================
 # THE THREE USUALS
 # =============================================================================
-def consumption_usuals(new_hour_home, home_memory, last_usuals):
+def consumption_usuals(new_hour_homes, homes_memory, last_usuals):
     """Each home's usual consumption (kWh) at the new hour, and the last usuals updated.
 
-    new_hour_home: the home table's rows for the hour being checked (one row per home).
-    home_memory: the memory's past home rows, with their trust (HOME_MEMORY_COLUMNS).
+    new_hour_homes: the homes table's rows for the hour being checked (one row per home).
+    homes_memory: the memory's past home rows, with their trust (HOMES_MEMORY_COLUMNS).
     last_usuals: the last usuals table (LAST_USUALS_COLUMNS), kept by the app; empty at the start.
     Returns (usuals, updated_last_usuals): one usual per home row, in the same order (empty for a home with none
     yet), and the last usuals with this hour's new medians written in.
     """
     return usuals_at_new_hour(
-        new_hour_rows=new_hour_home,
-        past_rows=home_memory,
+        new_hour_rows=new_hour_homes,
+        past_rows=homes_memory,
         home_or_phase_column="home_id",
         value_column="kwh",
         last_usuals=last_usuals,
@@ -54,18 +54,18 @@ def consumption_usuals(new_hour_home, home_memory, last_usuals):
     )
 
 
-def voltage_gap_with_neighbours_usuals(new_hour_home, home_memory, last_usuals):
+def voltage_gap_with_neighbours_usuals(new_hour_homes, homes_memory, last_usuals):
     """Each home's usual voltage gap with its neighbours (V) at the new hour, and the last usuals updated.
 
-    new_hour_home: the home table's rows for the hour being checked (one row per home).
-    home_memory: the memory's past home rows, with their gap and their trust (HOME_MEMORY_COLUMNS).
+    new_hour_homes: the homes table's rows for the hour being checked (one row per home).
+    homes_memory: the memory's past home rows, with their gap and their trust (HOMES_MEMORY_COLUMNS).
     last_usuals: the last usuals table (LAST_USUALS_COLUMNS), kept by the app; empty at the start.
     Returns (usuals, updated_last_usuals): one usual gap per home row, in the same order (empty for a home with none
     yet), and the last usuals with this hour's new medians written in.
     """
     return usuals_at_new_hour(
-        new_hour_rows=new_hour_home,
-        past_rows=home_memory,
+        new_hour_rows=new_hour_homes,
+        past_rows=homes_memory,
         home_or_phase_column="home_id",
         value_column="voltage_gap_with_neighbours",
         last_usuals=last_usuals,
@@ -73,18 +73,18 @@ def voltage_gap_with_neighbours_usuals(new_hour_home, home_memory, last_usuals):
     )
 
 
-def transformer_voltage_usuals(new_hour_phase, phase_memory, last_usuals):
+def transformer_voltage_usuals(new_hour_phases, phases_memory, last_usuals):
     """Each phase's usual transformer voltage at the new hour, and the last usuals updated.
 
-    new_hour_phase: the phase table's rows for the hour being checked (one row per phase).
-    phase_memory: the memory's past phase rows, with their trust (PHASE_MEMORY_COLUMNS).
+    new_hour_phases: the phases table's rows for the hour being checked (one row per phase).
+    phases_memory: the memory's past phase rows, with their trust (PHASES_MEMORY_COLUMNS).
     last_usuals: the last usuals table (LAST_USUALS_COLUMNS), kept by the app; empty at the start.
     Returns (usuals, updated_last_usuals): one usual per phase row, in the same order (empty for a phase with none
     yet), and the last usuals with this hour's new medians written in.
     """
     return usuals_at_new_hour(
-        new_hour_rows=new_hour_phase,
-        past_rows=phase_memory,
+        new_hour_rows=new_hour_phases,
+        past_rows=phases_memory,
         home_or_phase_column="phase",
         value_column="transformer_voltage_v",
         last_usuals=last_usuals,
