@@ -1,11 +1,13 @@
 """Training the forest: which rows it learns from, and the forest itself.
 
-Learning calls these once, on the learning year; the hourly check never trains.
+Learning calls these once, on the learning year; the hourly check never trains. In this file's order:
   - pick_training_rows: the forest table's rows of trusted, measured home-hours, from the learning year's 29th day;
-  - train_forest: an Isolation Forest with a given number of trees, trained on those rows' five features;
+  - train_forest: one Isolation Forest, with the number of trees it's given, trained on those rows' five features;
   - find_threshold: T, the score below which a row is flagged, from the training rows' scores;
-  - choose_number_of_trees: doubles the trees until doubling barely changes which rows are flagged, with two
-    helpers: rows_flagged_by_forest (a forest's flags) and share_of_flags_unchanged (how many flags stayed).
+  - rows_flagged_by_forest: the rows a forest flags (those below its own T);
+  - share_of_flags_unchanged: of a bigger forest's flags, the share a smaller forest had already flagged;
+  - train_forest_with_enough_trees: grows forests with train_forest, doubling the trees until doubling barely changes
+    which rows are flagged (judged with the two functions above), and keeps the last forest grown.
 
 How an Isolation Forest learns "normal", without labels: each tree draws ROWS_PER_TREE random rows of its own and
 keeps cutting them in two (a random feature, at a random point between its smallest and largest value among the rows
@@ -127,22 +129,24 @@ def share_of_flags_unchanged(flagged_by_smaller_forest, flagged_by_bigger_forest
     return len(flagged_by_both) / len(flagged_by_bigger_forest)
 
 
-def choose_number_of_trees(training_rows):
-    """How many trees the forest needs: start at STARTING_NUMBER_OF_TREES and double, with the same seed, until
-    doubling barely changes which rows are flagged. Keep the bigger number.
+def train_forest_with_enough_trees(training_rows):
+    """The forest learning keeps, grown with enough trees: start at STARTING_NUMBER_OF_TREES and double, with the same
+    seed, until doubling barely changes which rows are flagged. Keeps the last forest grown (the bigger one).
 
     "Barely changes": at least SHARE_OF_FLAGS_UNCHANGED_TO_STOP (95%) of the bigger forest's flagged rows were already
     flagged by the smaller one. Same seed: the bigger forest is the smaller one plus as many new trees, so only the new
     trees' luck can change the flags. The doubling never goes past MAXIMUM_NUMBER_OF_TREES.
     training_rows: the rows the forest learns from, as pick_training_rows returns them.
-    Returns the chosen number of trees, and tree_doubling_results: one row per number tried (number_of_trees, and
-    share_of_flags_unchanged, empty for the first number, which has nothing to compare with). It shows how the flags
-    settled, or by how much they still moved at the maximum.
+    Returns (forest, tree_doubling_results):
+      forest: the last forest grown, the one learning keeps (it isn't grown again);
+      tree_doubling_results: one row per number of trees tried (number_of_trees, and share_of_flags_unchanged, empty
+        for the first number, which has nothing to compare with). It shows how the flags settled, or by how much they
+        still moved at the maximum.
     """
-    # The first forest, with the starting number of trees.
+    # The first forest, with the starting number of trees: the one kept so far.
     number_of_trees = settings.STARTING_NUMBER_OF_TREES
-    smaller_forest = train_forest(training_rows, number_of_trees)
-    flagged_by_smaller_forest = rows_flagged_by_forest(smaller_forest, training_rows)
+    kept_forest = train_forest(training_rows, number_of_trees)
+    flagged_by_kept_forest = rows_flagged_by_forest(kept_forest, training_rows)
     tree_doubling_results = [{"number_of_trees": number_of_trees, "share_of_flags_unchanged": np.nan}]
 
     # Double while the doubled number stays within the maximum (100, 200, 400, 800, 1,600 at most).
@@ -150,10 +154,12 @@ def choose_number_of_trees(training_rows):
         number_of_trees = number_of_trees * 2
         bigger_forest = train_forest(training_rows, number_of_trees)
         flagged_by_bigger_forest = rows_flagged_by_forest(bigger_forest, training_rows)
-        share = share_of_flags_unchanged(flagged_by_smaller_forest, flagged_by_bigger_forest)
+        share = share_of_flags_unchanged(flagged_by_kept_forest, flagged_by_bigger_forest)
         tree_doubling_results.append({"number_of_trees": number_of_trees, "share_of_flags_unchanged": share})
+        # The bigger forest is kept now: settled or not, it has the most trees, so the least luck.
+        kept_forest = bigger_forest
+        flagged_by_kept_forest = flagged_by_bigger_forest
         if share >= settings.SHARE_OF_FLAGS_UNCHANGED_TO_STOP:
-            break  # settled: keep this bigger number
-        flagged_by_smaller_forest = flagged_by_bigger_forest  # not settled: this forest becomes the smaller one
+            break  # settled: stop doubling, and keep this forest
 
-    return number_of_trees, pd.DataFrame(tree_doubling_results)
+    return kept_forest, pd.DataFrame(tree_doubling_results)

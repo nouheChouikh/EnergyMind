@@ -1,4 +1,5 @@
-"""Tests for the forest (forest/): which rows it learns from, training it, scoring rows, and setting T.
+"""Tests for the forest (forest/): which rows it learns from, training it, scoring rows, setting T, and growing it
+with enough trees.
 
 Two kinds of made-up data are used:
   - small tables written by hand, where each row shows one case (kept, or left out and why);
@@ -14,12 +15,12 @@ from detector import settings  # ROWS_PER_TREE
 from detector.data_formats import FOREST_FEATURES  # the five features' names, in their agreed order
 from detector.forest.forest_scoring import score_rows  # the code being tested
 from detector.forest.forest_training import (
-    choose_number_of_trees,
     find_threshold,
     pick_training_rows,
     rows_flagged_by_forest,
     share_of_flags_unchanged,
     train_forest,
+    train_forest_with_enough_trees,
 )
 
 
@@ -345,7 +346,7 @@ def test_find_threshold_leaves_one_score_in_a_thousand_below_t():
 
 
 # =============================================================================
-# CHOOSING THE NUMBER OF TREES: choose_number_of_trees
+# GROWING THE FOREST WITH ENOUGH TREES: train_forest_with_enough_trees
 # =============================================================================
 # Where make_rows_with_ten_strange_ones plants its 10 strange rows: spread through the table.
 PLANTED_STRANGE_ROWS = [999, 1999, 2999, 3999, 4999, 5999, 6999, 7999, 8999, 9999]
@@ -405,26 +406,27 @@ def test_rows_flagged_by_forest_are_the_rows_below_its_own_t():
     assert flagged_rows == set(PLANTED_STRANGE_ROWS)
 
 
-def test_choose_number_of_trees_stops_at_the_first_doubling_that_leaves_the_flags_unchanged():
+def test_train_forest_with_enough_trees_stops_at_the_first_doubling_that_leaves_the_flags_unchanged():
     """Start at 100 trees and double, with the same seed. Stop as soon as at least 95% of the bigger forest's flags
-    were already the smaller one's, and keep the bigger number. On rows whose flags never change, that's the first
-    doubling: 200."""
+    were already the smaller one's, and keep the bigger forest. On rows whose flags never change, that's the first
+    doubling: the 200-tree forest."""
     # Prepare: the 10,000 rows (every forest flags the same 10).
     training_rows = make_rows_with_ten_strange_ones()
 
     # Run.
-    number_of_trees, tree_doubling_results = choose_number_of_trees(training_rows)
+    forest, tree_doubling_results = train_forest_with_enough_trees(training_rows)
 
-    # Check: tried 100, then 200, and kept 200. The first number has nothing to compare with (its share is empty);
-    # at 200, all 10 flags were already the 100-tree forest's: 100%.
-    assert number_of_trees == 200
+    # Check: tried 100, then 200, and kept the 200-tree forest (estimators_: scikit-learn's name for the forest's list
+    # of trees). The first number has nothing to compare with (its share is empty); at 200, all 10 flags were already
+    # the 100-tree forest's: 100%.
+    assert len(forest.estimators_) == 200
     assert list(tree_doubling_results["number_of_trees"]) == [100, 200]
     assert list(tree_doubling_results["share_of_flags_unchanged"].isna()) == [True, False]
     assert tree_doubling_results["share_of_flags_unchanged"].iloc[1] == 1.0
 
 
-def test_choose_number_of_trees_never_goes_past_the_maximum(monkeypatch):
-    """When the flags never settle, the doubling stops at MAXIMUM_NUMBER_OF_TREES and keeps that many trees, and each
+def test_train_forest_with_enough_trees_never_goes_past_the_maximum(monkeypatch):
+    """When the flags never settle, the doubling stops at MAXIMUM_NUMBER_OF_TREES and keeps that forest, and each
     share is recorded, so the results show how much the flags still moved."""
     # Prepare: the 10,000 rows, with two settings changed for this test only (monkeypatch puts them back afterwards):
     # the bar raised to 101%, which no share can reach, and the maximum lowered to 400 to keep the test short.
@@ -433,9 +435,10 @@ def test_choose_number_of_trees_never_goes_past_the_maximum(monkeypatch):
     training_rows = make_rows_with_ten_strange_ones()
 
     # Run.
-    number_of_trees, tree_doubling_results = choose_number_of_trees(training_rows)
+    forest, tree_doubling_results = train_forest_with_enough_trees(training_rows)
 
-    # Check: tried 100, 200 and 400, kept 400, and recorded the shares at 200 and 400 (100% each on these rows).
-    assert number_of_trees == 400
+    # Check: tried 100, 200 and 400, kept the 400-tree forest, and recorded the shares at 200 and 400 (100% each on
+    # these rows).
+    assert len(forest.estimators_) == 400
     assert list(tree_doubling_results["number_of_trees"]) == [100, 200, 400]
     assert list(tree_doubling_results["share_of_flags_unchanged"].iloc[1:]) == [1.0, 1.0]
