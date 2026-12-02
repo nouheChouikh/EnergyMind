@@ -20,6 +20,10 @@ Choices:
     aren't physical) or when a phase has no usable phase row (e.g. one of its homes' meters never reported).
   - No energy sent, nothing lost: expected losses are 0 when E is 0. An empty or negative E is a broken reading
     (the transformer rule catches it), so it has no expected losses: the answer is empty.
+  - Expected losses are never below 0. a is the curve's height at 0 kWh, where no learning hour sits, so the fit
+    can give an a slightly below 0; the curve then dips below 0 at small loads, where a loss can't be. There the
+    answer is 0. The fit itself isn't changed: forcing a to 0 would tilt the whole curve and make it worse at the
+    hours it learned from.
 """
 
 import numpy as np  # np.select: picks one answer per row from a list of cases; np.nan: an empty value
@@ -93,7 +97,8 @@ def usable_phase_rows(phases_table, rule_findings):
 # EXPECTED LOSSES (live, every hour)
 # =============================================================================
 def expected_losses(new_hour_phases, losses_fit):
-    """Each phase's expected cable losses at the new hour, in kWh: one value per row of new_hour_phases, in order.
+    """Each phase's expected cable losses at the new hour, in kWh (never below 0): one value per row of
+    new_hour_phases, in order.
 
     new_hour_phases: the phases table's rows for the hour being checked (one row per phase).
     losses_fit: the fit's table (one row per phase: phase, a, b), as learning returned it.
@@ -104,8 +109,10 @@ def expected_losses(new_hour_phases, losses_fit):
     a = new_hour_phases["phase"].map(fit_by_phase["a"])
     b = new_hour_phases["phase"].map(fit_by_phase["b"])
     # One answer per row, by case:
-    #   energy sent (E above 0)   ->  the formula, a + b x E²
+    #   energy sent (E above 0)   ->  the formula, a + b x E², but never below 0
     #   no energy sent (E is 0)   ->  0: nothing was lost
     #   empty or negative E       ->  empty: a broken reading has no expected losses
-    answers = np.select([energy > 0, energy == 0], [a + b * energy**2, 0.0], default=np.nan)
+    # clip(lower=0.0): a value below 0 becomes 0 (a loss can't be negative); every other value stays as it is.
+    losses_from_formula = (a + b * energy**2).clip(lower=0.0)
+    answers = np.select([energy > 0, energy == 0], [losses_from_formula, 0.0], default=np.nan)
     return pd.Series(answers, index=new_hour_phases.index)

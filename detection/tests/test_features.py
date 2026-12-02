@@ -316,6 +316,21 @@ def test_expected_losses_follow_the_formula():
     assert list(losses) == pytest.approx([0.062, 0.12, 0.06])
 
 
+def test_expected_losses_are_never_below_zero():
+    """A loss can't be negative. When a phase's a is below 0, its formula dips below 0 at small loads: the answer is
+    0 there, and the formula's own value everywhere else."""
+    # Prepare: a fit whose phase C has a below 0. The fit can give that: a is the curve's height at 0 kWh, where no
+    # learning hour sits. Here a = -0.02 and b = 0.02, so the formula -0.02 + 0.02 x E² is below 0 under 1 kWh.
+    losses_fit = pd.DataFrame([{"phase": "C", "a": -0.02, "b": 0.02}], columns=LOSSES_FIT_COLUMNS)
+    # Run: phase C's expected losses at 0.5 kWh, then at 2 kWh.
+    losses_at_half_a_kwh = expected_losses(make_new_hour_phases({"C": 0.5}), losses_fit)
+    losses_at_two_kwh = expected_losses(make_new_hour_phases({"C": 2.0}), losses_fit)
+    # Check: at 0.5 kWh the formula gives -0.02 + 0.02 x 0.25 = -0.015, a negative loss, so the answer is 0.
+    assert list(losses_at_half_a_kwh) == [0.0]
+    # At 2 kWh it gives -0.02 + 0.02 x 4 = 0.06, kept as it is: the formula itself isn't changed.
+    assert list(losses_at_two_kwh) == pytest.approx([0.06])
+
+
 def test_expected_losses_are_zero_when_no_energy_was_sent():
     """No energy sent, nothing lost: the answer is 0, not the fit's fixed part a (0.02 on phase A)."""
     # Prepare: phase A's transformer sent nothing this hour.
