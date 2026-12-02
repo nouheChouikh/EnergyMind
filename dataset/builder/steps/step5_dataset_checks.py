@@ -39,10 +39,10 @@ def run_checks(normal, final):
     learn = labels == "learning"
 
     # 1. reproducibility
-    files = {C.NORMAL_METER_READINGS: normal["readings"],
+    files = {C.NORMAL_HOME_READINGS: normal["readings"],
              C.NORMAL_TRANSFORMER_READINGS: normal["transformer"],
-             C.METER_READINGS_2018: final["readings_2018"],
-             C.METER_READINGS_2019: final["readings_2019"],
+             C.HOME_READINGS_2018: final["readings_2018"],
+             C.HOME_READINGS_2019: final["readings_2019"],
              C.TRANSFORMER_READINGS: final["transformer"]}
     bad, hashes = [], []
     for path, df in files.items():
@@ -196,14 +196,14 @@ def data_card(normal, final, rep):
     t = counts_table(answers)
     n_hol = int(ctx.loc[ctx["is_holiday"] == 1, "timestamp"].str.slice(0, 10).nunique())
     files = [
-        (C.METER_READINGS_2018, "learning year: one row per home and hour - kWh, voltage_v, current_a, estimated"),
-        (C.METER_READINGS_2019, "practice + final test, same columns, with the injected problems"),
+        (C.HOME_READINGS_2018, "learning year: one row per home and hour - kWh, voltage_v, current_a, estimated"),
+        (C.HOME_READINGS_2019, "practice + final test, same columns, with the injected problems"),
         (C.TRANSFORMER_READINGS, "reference meter: energy and voltage per phase each hour, plus the street total"),
         (C.STREET_WIRING, "cable, phase, position and distance of each home"),
         (C.HOURLY_CONTEXT, "temperature, weekend, holiday and period of each hour"),
         (C.ANSWER_KEY, "every injected problem: type, homes, start, end, size, expected verdict, recipe"),
         (C.PROBLEM_RECIPES, "what each problem type changes, sizes and counts"),
-        (C.NORMAL_METER_READINGS, "the same street with no problem at all (simulated normal values)"),
+        (C.NORMAL_HOME_READINGS, "the same street with no problem at all (simulated normal values)"),
         (C.NORMAL_TRANSFORMER_READINGS, "the transformer with no problem at all"),
         (C.SELECTED_HOMES_READINGS, "original GoiEner readings of the 75 homes, 2018-2019 (rebuild without the 791 MB download)"),
         (C.SELECTED_HOMES, "the chosen homes: GoiEner id, province, postcode, contracted power, yearly use"),
@@ -239,7 +239,7 @@ def data_card(normal, final, rep):
         "",
         "| Folder | What it holds | Who reads it |",
         "|---|---|---|",
-        "| `system_inputs/` | what a utility would send: meter readings, transformer readings, street wiring, hourly context "
+        "| `system_inputs/` | what a utility would send: home readings, transformer readings, street wiring, hourly context "
         "| the detection system: these are its only inputs |",
         "| `grading/` | the answer key, the problem recipes and the same street without any problem "
         "| grading only: the detection system never reads these |",

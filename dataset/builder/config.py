@@ -25,15 +25,15 @@ SELECTED_HOMES = SOURCES_DIR / "selected_homes.csv"
 HOMES_SELECTION_LOG = SOURCES_DIR / "homes_selection_log.csv"
 WEATHER_CACHE = SOURCES_DIR / "openmeteo_temperatures.csv"
 
-METER_READINGS_2018 = INPUTS_DIR / "meter_readings_2018.parquet"
-METER_READINGS_2019 = INPUTS_DIR / "meter_readings_2019.parquet"
+HOME_READINGS_2018 = INPUTS_DIR / "home_readings_2018.parquet"
+HOME_READINGS_2019 = INPUTS_DIR / "home_readings_2019.parquet"
 TRANSFORMER_READINGS = INPUTS_DIR / "transformer_readings.parquet"
 STREET_WIRING = INPUTS_DIR / "street_wiring.csv"
 HOURLY_CONTEXT = INPUTS_DIR / "hourly_context.csv"
 
 ANSWER_KEY = GRADING_DIR / "answer_key.csv"
 PROBLEM_RECIPES = GRADING_DIR / "problem_recipes.md"
-NORMAL_METER_READINGS = GRADING_DIR / "normal_meter_readings.parquet"
+NORMAL_HOME_READINGS = GRADING_DIR / "normal_home_readings.parquet"
 NORMAL_TRANSFORMER_READINGS = GRADING_DIR / "normal_transformer_readings.parquet"
 
 DATA_CARD = DATA_DIR / "README.md"

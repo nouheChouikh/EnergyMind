@@ -6,7 +6,7 @@ Each list names the columns the detector needs from a table, in order. The files
 
 # ----------------------------------------------------------------------------- input tables
 # Home readings: one row per home and hour, what each home's meter sends. estimated = 1 when the utility filled the
-# value in itself. Needs every column of the dataset's meter_readings files (the dataset's own file name).
+# value in itself. Needs every column of the dataset's home_readings files.
 HOME_READINGS_COLUMNS = ["home_id", "timestamp", "kwh", "voltage_v", "current_a", "estimated"]
 
 # Transformer readings: one row per hour, energy (kWh) and voltage (V) on each phase.

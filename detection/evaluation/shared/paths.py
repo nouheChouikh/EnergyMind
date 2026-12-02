@@ -12,7 +12,7 @@ REPOSITORY_FOLDER = Path(__file__).resolve().parents[3]
 
 # The dataset's inputs: what a utility would send, the detector's only inputs.
 DATASET_INPUTS_FOLDER = REPOSITORY_FOLDER / "dataset" / "data" / "system_inputs"
-HOME_READINGS_2018_FILE = DATASET_INPUTS_FOLDER / "meter_readings_2018.parquet"  # the dataset's own file name
+HOME_READINGS_2018_FILE = DATASET_INPUTS_FOLDER / "home_readings_2018.parquet"
 TRANSFORMER_READINGS_FILE = DATASET_INPUTS_FOLDER / "transformer_readings.parquet"  # 2018 and 2019
 STREET_WIRING_FILE = DATASET_INPUTS_FOLDER / "street_wiring.csv"
 HOURLY_CONTEXT_FILE = DATASET_INPUTS_FOLDER / "hourly_context.csv"  # 2018 and 2019

@@ -10,7 +10,7 @@ Everything here is rebuilt by `python dataset/builder/build_dataset.py` (fixed s
 
 | Folder | What it holds | Who reads it |
 |---|---|---|
-| `system_inputs/` | what a utility would send: meter readings, transformer readings, street wiring, hourly context | the detection system: these are its only inputs |
+| `system_inputs/` | what a utility would send: home readings, transformer readings, street wiring, hourly context | the detection system: these are its only inputs |
 | `grading/` | the answer key, the problem recipes and the same street without any problem | grading only: the detection system never reads these |
 | `sources/` | what the dataset is built from: the selected homes' original readings and details, the selection log, the temperature download | the dataset builder |
 
@@ -92,14 +92,14 @@ Recipes and rules: `grading/problem_recipes.md`. The answer key: `grading/answer
 
 | File | Size | Content |
 |---|---|---|
-| `system_inputs/meter_readings_2018.parquet` | 2.9 MB | learning year: one row per home and hour - kWh, voltage_v, current_a, estimated |
-| `system_inputs/meter_readings_2019.parquet` | 3.0 MB | practice + final test, same columns, with the injected problems |
+| `system_inputs/home_readings_2018.parquet` | 2.9 MB | learning year: one row per home and hour - kWh, voltage_v, current_a, estimated |
+| `system_inputs/home_readings_2019.parquet` | 3.0 MB | practice + final test, same columns, with the injected problems |
 | `system_inputs/transformer_readings.parquet` | 0.4 MB | reference meter: energy and voltage per phase each hour, plus the street total |
 | `system_inputs/street_wiring.csv` | 0.0 MB | cable, phase, position and distance of each home |
 | `system_inputs/hourly_context.csv` | 0.7 MB | temperature, weekend, holiday and period of each hour |
 | `grading/answer_key.csv` | 0.0 MB | every injected problem: type, homes, start, end, size, expected verdict, recipe |
 | `grading/problem_recipes.md` | 0.0 MB | what each problem type changes, sizes and counts |
-| `grading/normal_meter_readings.parquet` | 6.9 MB | the same street with no problem at all (simulated normal values) |
+| `grading/normal_home_readings.parquet` | 6.9 MB | the same street with no problem at all (simulated normal values) |
 | `grading/normal_transformer_readings.parquet` | 0.4 MB | the transformer with no problem at all |
 | `sources/selected_homes_readings.parquet` | 4.3 MB | original GoiEner readings of the 75 homes, 2018-2019 (rebuild without the 791 MB download) |
 | `sources/selected_homes.csv` | 0.0 MB | the chosen homes: GoiEner id, province, postcode, contracted power, yearly use |
