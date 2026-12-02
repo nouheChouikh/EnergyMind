@@ -125,3 +125,11 @@ Part 3 is built and tested: `learning.py` runs the rules on every hour of the le
 - 1.6% of the home rows are unchecked: the first 6 days of January (no usual yet) and 3 rows at the October clock change; none is untrusted.
 
 Decided for part 4: `consumption_vs_usual` becomes the log (base 2) of the ratio, so a drop gets as much room as a rise (half → −1, double → +1). The reasons are in `detection_plan.md`, with the forest.
+
+Part 4's real run: `evaluation/run_learning.py` learned from the real 2018 in 31 minutes and saved the trained model in `outputs/saved_model/` (11 files, about 31 MB).
+- It read 2018 only: 657,000 home readings (75 homes × 8,760 hours), 8,760 transformer readings and 8,760 hours of context. The 2019 rows of the transformer readings and the context were cut off before learning.
+- The forest trained on 606,450 rows: every trusted, measured row from 29 January, as part 3's check predicted.
+- The losses fit came out as in part 2's check. b = 0.000779 (A), 0.000708 (B), 0.000821 (C): the losses grow with the load on every phase. a = 0.0001, 0.0011 and −0.0008 kWh: close to 0. Phase C's negative a puts its curve below 0 only under 0.97 kWh; phase C's quietest hour of 2018 sent 1.88 kWh, and expected losses are never below 0 anyway.
+- The number of trees: learning doubled the forest from 100 trees until at least 95% of the bigger forest's flagged rows had already been flagged by the smaller one: 82.9% at 200 trees, 90.0% at 400, 91.9% at 800, then 95.2% at 1,600, the first to reach 95%. It kept those 1,600 trees, which is also the most allowed.
+- T = −0.6459: 0.1% of the training rows (about 600, the strangest of 2018) score below it. They were isolated in about 6.5 cuts or fewer, on average over the 1,600 trees (a row scoring −0.5 needs 10.2).
+- The first memory: the last 28 days of 2018 (4 to 31 December: 50,400 home rows and 2,016 phase rows) and 7,344 last usuals.
