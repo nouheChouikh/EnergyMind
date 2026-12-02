@@ -6,10 +6,10 @@ Problems injected by type (practice / final test): outage_street 3/3, missing_al
 
 [PASS] Rebuilding from the same seed gives exactly the same dataset
        seed 2026; content hashes:
-       grading/normal_meter_readings.parquet         895798843ec0bf01
+       grading/normal_home_readings.parquet          895798843ec0bf01
        grading/normal_transformer_readings.parquet   4cce06742e112b02
-       system_inputs/meter_readings_2018.parquet     f3dddc1bab319f13
-       system_inputs/meter_readings_2019.parquet     b3237986c9cc84d4
+       system_inputs/home_readings_2018.parquet      f3dddc1bab319f13
+       system_inputs/home_readings_2019.parquet      b3237986c9cc84d4
        system_inputs/transformer_readings.parquet    4212c28b288ff063
 
 [PASS] 2018 (learning) is identical to the normal simulation: no problem injected
@@ -57,15 +57,15 @@ Problems injected by type (practice / final test): outage_street 3/3, missing_al
        README.md                                        0.0 MB
        dataset_checks_report.txt                        0.0 MB
        grading/answer_key.csv                           0.0 MB
-       grading/normal_meter_readings.parquet            6.9 MB
+       grading/normal_home_readings.parquet             6.9 MB
        grading/normal_transformer_readings.parquet      0.4 MB
        grading/problem_recipes.md                       0.0 MB
        sources/homes_selection_log.csv                  0.0 MB
        sources/openmeteo_temperatures.csv               0.7 MB
        sources/selected_homes.csv                       0.0 MB
        sources/selected_homes_readings.parquet          4.3 MB
+       system_inputs/home_readings_2018.parquet         2.9 MB
+       system_inputs/home_readings_2019.parquet         3.0 MB
        system_inputs/hourly_context.csv                 0.7 MB
-       system_inputs/meter_readings_2018.parquet        2.9 MB
-       system_inputs/meter_readings_2019.parquet        3.0 MB
        system_inputs/street_wiring.csv                  0.0 MB
        system_inputs/transformer_readings.parquet       0.4 MB

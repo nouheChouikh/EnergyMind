@@ -1,7 +1,7 @@
 """Step 3 - build the street and simulate its normal values (no problem anywhere).
 
 Output: dataset/data/system_inputs/street_wiring.csv               cable, phase and position of each home
-        dataset/data/grading/normal_meter_readings.parquet         every home, every hour of 2018-2019:
+        dataset/data/grading/normal_home_readings.parquet          every home, every hour of 2018-2019:
                                                                    kWh (real GoiEner), voltage and current (simulated)
         dataset/data/grading/normal_transformer_readings.parquet   reference meter: energy and voltage per phase + total
 These normal values are the reference that step 4 changes when it injects problems.
@@ -34,7 +34,7 @@ def build_normal():
 def main():
     res = build_normal()
     write_csv(res["wiring"], C.STREET_WIRING)
-    save_parquet(res["readings"], C.NORMAL_METER_READINGS)
+    save_parquet(res["readings"], C.NORMAL_HOME_READINGS)
     save_parquet(res["transformer"], C.NORMAL_TRANSFORMER_READINGS)
 
     out, wiring = res["out"], res["wiring"]

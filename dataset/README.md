@@ -11,7 +11,7 @@ This folder builds and documents the EnergyMind street dataset: the real hourly 
 | `exploration/` | `dataset_exploration.ipynb`, a first look at the data, and the charts it saves in `figures/` |
 
 Inside `data/`:
-- `system_inputs/`: what a utility would send (meter readings, transformer readings, street wiring, hourly context). The only files the detection system may read.
+- `system_inputs/`: what a utility would send (home readings, transformer readings, street wiring, hourly context). The only files the detection system may read.
 - `grading/`: the answer key, the problem recipes and the same street without problems. For scoring only.
 - `sources/`: what the dataset is built from. `sources/goiener_download/` holds the 791 MB GoiEner download when step 1 is redone; it is never committed.
 
@@ -32,8 +32,8 @@ The seed is fixed (2026), so a rebuild gives exactly the same files. Every setti
 |---|---|---|---|
 | 1 | `step1_homes_selection.py` | cleans the GoiEner data and draws the 75 homes; runs only with `--from-raw`, or when its output is missing | `data/sources/selected_homes_readings.parquet`, `data/sources/selected_homes.csv`, `data/sources/homes_selection_log.csv` |
 | 2 | `step2_context_building.py` | temperature, weekend, holiday and period of every hour | `data/system_inputs/hourly_context.csv` (and `data/sources/openmeteo_temperatures.csv` if the temperatures have to be downloaded) |
-| 3 | `step3_street_simulation.py` | places the homes on the street and simulates voltage, current, cable losses and the transformer, with no problem anywhere | `data/system_inputs/street_wiring.csv`, `data/grading/normal_meter_readings.parquet`, `data/grading/normal_transformer_readings.parquet` |
-| 4 | `step4_problems_injection.py` | plans the problems and injects them into 2019 | `data/system_inputs/meter_readings_2018.parquet`, `data/system_inputs/meter_readings_2019.parquet`, `data/system_inputs/transformer_readings.parquet`, `data/grading/answer_key.csv`, `data/grading/problem_recipes.md` |
+| 3 | `step3_street_simulation.py` | places the homes on the street and simulates voltage, current, cable losses and the transformer, with no problem anywhere | `data/system_inputs/street_wiring.csv`, `data/grading/normal_home_readings.parquet`, `data/grading/normal_transformer_readings.parquet` |
+| 4 | `step4_problems_injection.py` | plans the problems and injects them into 2019 | `data/system_inputs/home_readings_2018.parquet`, `data/system_inputs/home_readings_2019.parquet`, `data/system_inputs/transformer_readings.parquet`, `data/grading/answer_key.csv`, `data/grading/problem_recipes.md` |
 | 5 | `step5_dataset_checks.py` | checks the dataset and writes its documentation | `data/dataset_checks_report.txt`, `data/README.md` (the data card) |
 | 6 | (inside `build_dataset.py`) | reruns the exploration notebook | the notebook's results and `exploration/figures/` |
 

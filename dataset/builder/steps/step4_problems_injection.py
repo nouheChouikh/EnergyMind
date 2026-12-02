@@ -1,7 +1,7 @@
 """Step 4 - inject the problems and write the dataset STEG would receive.
 
-Output: dataset/data/system_inputs/meter_readings_2018.parquet   learning year: normal behaviour, no problem
-        dataset/data/system_inputs/meter_readings_2019.parquet   practice + final test, with problems
+Output: dataset/data/system_inputs/home_readings_2018.parquet    learning year: normal behaviour, no problem
+        dataset/data/system_inputs/home_readings_2019.parquet    practice + final test, with problems
         dataset/data/system_inputs/transformer_readings.parquet  reference meter at the transformer, with the grid problems
         dataset/data/grading/answer_key.csv                      one row per injected problem
         dataset/data/grading/problem_recipes.md                  what each problem type changes, its sizes and counts
@@ -79,8 +79,8 @@ def recipes_markdown(answers):
 
 def main():
     res = build_final()
-    save_parquet(res["readings_2018"], C.METER_READINGS_2018)
-    save_parquet(res["readings_2019"], C.METER_READINGS_2019)
+    save_parquet(res["readings_2018"], C.HOME_READINGS_2018)
+    save_parquet(res["readings_2019"], C.HOME_READINGS_2019)
     save_parquet(res["transformer"], C.TRANSFORMER_READINGS)
     write_csv(res["answers"], C.ANSWER_KEY)
     write_text(C.PROBLEM_RECIPES, recipes_markdown(res["answers"]))
