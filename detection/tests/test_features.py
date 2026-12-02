@@ -316,6 +316,21 @@ def test_expected_losses_follow_the_formula():
     assert list(losses) == pytest.approx([0.062, 0.12, 0.06])
 
 
+def test_expected_losses_are_never_below_zero():
+    """A loss can't be negative. When a phase's a is below 0, its formula dips below 0 at small loads: the answer is
+    0 there, and the formula's own value everywhere else."""
+    # Prepare: a fit whose phase C has a below 0. The fit can give that: a is the curve's height at 0 kWh, where no
+    # learning hour sits. Here a = -0.02 and b = 0.02, so the formula -0.02 + 0.02 x E² is below 0 under 1 kWh.
+    losses_fit = pd.DataFrame([{"phase": "C", "a": -0.02, "b": 0.02}], columns=LOSSES_FIT_COLUMNS)
+    # Run: phase C's expected losses at 0.5 kWh, then at 2 kWh.
+    losses_at_half_a_kwh = expected_losses(make_new_hour_phases({"C": 0.5}), losses_fit)
+    losses_at_two_kwh = expected_losses(make_new_hour_phases({"C": 2.0}), losses_fit)
+    # Check: at 0.5 kWh the formula gives -0.02 + 0.02 x 0.25 = -0.015, a negative loss, so the answer is 0.
+    assert list(losses_at_half_a_kwh) == [0.0]
+    # At 2 kWh it gives -0.02 + 0.02 x 4 = 0.06, kept as it is: the formula itself isn't changed.
+    assert list(losses_at_two_kwh) == pytest.approx([0.06])
+
+
 def test_expected_losses_are_zero_when_no_energy_was_sent():
     """No energy sent, nothing lost: the answer is 0, not the fit's fixed part a (0.02 on phase A)."""
     # Prepare: phase A's transformer sent nothing this hour.
@@ -677,23 +692,27 @@ def make_unexplained_energy_inputs():
 # =============================================================================
 # FOREST FEATURES (forest_table.py): consumption_vs_usual
 # =============================================================================
-def test_consumption_vs_usual_divides_kwh_by_the_usual():
-    """The feature's basic job: this hour's kWh divided by the home's usual kWh."""
-    # Prepare: H1 used 0.9 kWh and H2 0.3 kWh; both usually use 0.6 kWh at this hour. The rules untrusted nobody.
+def test_consumption_vs_usual_is_the_log_of_kwh_over_the_usual():
+    """The feature's basic job: the log (base 2) of this hour's kWh divided by the home's usual kWh. Doubling and
+    halving land the same distance from "as usual": 0 = as usual, +1 = double, -1 = half."""
+    # Prepare: H1 used 0.6 kWh, H2 1.2 kWh and H3 0.3 kWh; all three usually use 0.6 kWh at this hour. The rules
+    # untrusted nobody.
     new_hour_homes = make_homes_table([
-        make_home_row_at_features_hour("H1", "A", 0.9),
-        make_home_row_at_features_hour("H2", "B", 0.3),
+        make_home_row_at_features_hour("H1", "A", 0.6),
+        make_home_row_at_features_hour("H2", "B", 1.2),
+        make_home_row_at_features_hour("H3", "C", 0.3),
     ])
-    usual_consumption = pd.Series([0.6, 0.6])  # one usual per home row, as consumption_usuals would give them
+    usual_consumption = pd.Series([0.6, 0.6, 0.6])  # one usual per home row, as consumption_usuals would give them
     # Run.
-    ratios = consumption_vs_usual(new_hour_homes, usual_consumption, make_yes_no([False, False]))
-    # Check: 0.9 ÷ 0.6 = 1.5 (50% more than usual) and 0.3 ÷ 0.6 = 0.5 (half the usual).
-    assert list(ratios) == pytest.approx([1.5, 0.5])
+    feature_values = consumption_vs_usual(new_hour_homes, usual_consumption, make_yes_no([False, False, False]))
+    # Check: 0.6 ÷ 0.6 = 1, whose log is 0 (as usual); 1.2 ÷ 0.6 = 2, whose log is +1 (double);
+    # 0.3 ÷ 0.6 = 0.5, whose log is -1 (half).
+    assert list(feature_values) == pytest.approx([0.0, 1.0, -1.0])
 
 
 def test_consumption_vs_usual_raises_a_tiny_usual_to_the_minimum():
-    """A usual below the minimum (in settings.py) counts as the minimum, so a tiny night usual can't make the ratio
-    jump, and a usual of 0 can't make it divide by zero."""
+    """A usual below the minimum (in settings.py) counts as the minimum, so a tiny night usual can't make a rise look
+    huge, and a usual of 0 can't make it divide by zero."""
     # Prepare: at night H1 usually uses 0.01 kWh and H2 0 kWh, both below the minimum; tonight they used 0.08 and 0.1.
     new_hour_homes = make_homes_table([
         make_home_row_at_features_hour("H1", "A", 0.08),
@@ -701,11 +720,30 @@ def test_consumption_vs_usual_raises_a_tiny_usual_to_the_minimum():
     ])
     usual_consumption = pd.Series([0.01, 0.0])
     # Run.
-    ratios = consumption_vs_usual(new_hour_homes, usual_consumption, make_yes_no([False, False]))
-    # Check: both are divided by the minimum instead. With today's 0.05 kWh: 0.08 ÷ 0.05 = 1.6 (not 0.08 ÷ 0.01 = 8)
-    # and 0.1 ÷ 0.05 = 2.0.
-    minimum = settings.CONSUMPTION_USUAL_MINIMUM_KWH
-    assert list(ratios) == pytest.approx([0.08 / minimum, 0.1 / minimum])
+    feature_values = consumption_vs_usual(new_hour_homes, usual_consumption, make_yes_no([False, False]))
+    # Check: both usuals count as the minimum. With today's 0.05 kWh: 0.08 ÷ 0.05 = 1.6, whose log is 0.68 (not
+    # 0.08 ÷ 0.01 = 8, whose log is 3); 0.1 ÷ 0.05 = 2, whose log is +1.
+    minimum = settings.CONSUMPTION_MINIMUM_KWH
+    assert list(feature_values) == pytest.approx([np.log2(0.08 / minimum), np.log2(0.1 / minimum)])
+
+
+def test_consumption_vs_usual_raises_a_tiny_reading_to_the_minimum():
+    """A reading below the minimum counts as the minimum too. The log blows up tiny numbers (and the log of 0 doesn't
+    exist), so without it a practically empty home would look like a huge drop. A real drop still shows."""
+    # Prepare: H1 and H2 are practically empty at this hour (usual 0.05 kWh) and sent 0.001 and 0 kWh; H3 usually
+    # uses 1 kWh and sent 0.
+    new_hour_homes = make_homes_table([
+        make_home_row_at_features_hour("H1", "A", 0.001),
+        make_home_row_at_features_hour("H2", "B", 0.0),
+        make_home_row_at_features_hour("H3", "C", 0.0),
+    ])
+    usual_consumption = pd.Series([0.05, 0.05, 1.0])
+    # Run.
+    feature_values = consumption_vs_usual(new_hour_homes, usual_consumption, make_yes_no([False, False, False]))
+    # Check: H1 and H2 count as 0.05 against 0.05, whose log is 0 (as usual), not -5.6 or no log at all;
+    # H3 counts as 0.05 against 1, whose log is -4.32: a real drop.
+    minimum = settings.CONSUMPTION_MINIMUM_KWH
+    assert list(feature_values) == pytest.approx([0.0, 0.0, np.log2(minimum / 1.0)])
 
 
 def test_consumption_vs_usual_is_empty_without_a_usual_or_a_kwh():
@@ -718,27 +756,28 @@ def test_consumption_vs_usual_is_empty_without_a_usual_or_a_kwh():
     ])
     usual_consumption = pd.Series([np.nan, 0.6, 0.6])
     # Run.
-    ratios = consumption_vs_usual(new_hour_homes, usual_consumption, make_yes_no([False, False, False]))
-    # Check: H1 and H2 are empty (isna: "is it empty?"); H3 still gets 0.9 ÷ 0.6 = 1.5.
-    assert list(ratios.isna()) == [True, True, False]
-    assert ratios.iloc[2] == pytest.approx(1.5)  # iloc[2]: the third row's value
+    feature_values = consumption_vs_usual(new_hour_homes, usual_consumption, make_yes_no([False, False, False]))
+    # Check: H1 and H2 are empty (isna: "is it empty?"), not raised to the minimum; H3 still gets the log of
+    # 0.9 ÷ 0.6 = 1.5, which is 0.58.
+    assert list(feature_values.isna()) == [True, True, False]
+    assert feature_values.iloc[2] == pytest.approx(np.log2(1.5))  # iloc[2]: the third row's value
 
 
 def test_consumption_vs_usual_is_empty_for_a_home_the_rules_untrusted():
-    """A reading the rules untrusted (e.g. caught as stuck, or covered by an outage) gets no value: it's broken, and a
-    broken value must never look real to the forest."""
-    # Prepare: H1 is stuck on 0.9 kWh and the stuck rule caught it; H2 used 0.9 kWh too, honestly. Both usually use
+    """A reading the rules untrusted (e.g. caught as impossible, or covered by an outage) gets no value: it's broken,
+    and a broken value must never look real to the forest. A negative reading must not break the log on the way."""
+    # Prepare: H1 sent -0.9 kWh and the impossible-value rule caught it; H2 used 0.9 kWh, honestly. Both usually use
     # 0.6 kWh. The rules' answers: H1 untrusted, H2 not.
     new_hour_homes = make_homes_table([
-        make_home_row_at_features_hour("H1", "A", 0.9),
+        make_home_row_at_features_hour("H1", "A", -0.9),
         make_home_row_at_features_hour("H2", "B", 0.9),
     ])
     usual_consumption = pd.Series([0.6, 0.6])
-    # Run.
-    ratios = consumption_vs_usual(new_hour_homes, usual_consumption, make_yes_no([True, False]))
-    # Check: H1 is empty; H2 still gets 1.5.
-    assert list(ratios.isna()) == [True, False]
-    assert ratios.iloc[1] == pytest.approx(1.5)
+    # Run (the log of a negative number would raise a warning, and a warning fails the test).
+    feature_values = consumption_vs_usual(new_hour_homes, usual_consumption, make_yes_no([True, False]))
+    # Check: H1 is empty; H2 still gets the log of 1.5, which is 0.58.
+    assert list(feature_values.isna()) == [True, False]
+    assert feature_values.iloc[1] == pytest.approx(np.log2(1.5))
 
 
 # =============================================================================
@@ -1122,13 +1161,13 @@ def test_build_forest_table_puts_each_homes_features_on_its_row():
     # Run.
     forest_table, _last_usuals = run_build_forest_table_on_small_street()
     # Check, home by home (H1 and H2 on phase A; H3 and H4 on phase B):
-    #   consumption_vs_usual: 0.9 ÷ 0.6 = 1.5; 0.3 ÷ 0.6 = 0.5; 0.6 ÷ 0.6 = 1.0; 1.2 ÷ 0.6 = 2.0
+    #   consumption_vs_usual, the log of: 0.9 ÷ 0.6 = 1.5 (0.58); 0.3 ÷ 0.6 = 0.5 (-1); 0.6 ÷ 0.6 = 1 (0); 1.2 ÷ 0.6 = 2 (+1)
     #   gap now (each home has one neighbour): H1 226 - 229 = -3; H2 229 - 226 = +3; H3 226 - 230 = -4;
     #     H4 230 - 226 = +4. Minus the usual gaps (-3, +3, -2, +2): 0, 0, -2, +2
     #   phase_unexplained_energy: A's expected losses are 0.02 + 0.001 x 40² = 1.62 kWh, so
     #     (40 - 37.98 - 1.62) ÷ 40 = 1%; B's are 0.01 + 0.002 x 20² = 0.81 kWh, so (20 - 19.19 - 0.81) ÷ 20 = 0%
     #   transformer_voltage_vs_usual: A 226 - 231 = -5 V; B 231 - 231 = 0 V
-    assert list(forest_table["consumption_vs_usual"]) == pytest.approx([1.5, 0.5, 1.0, 2.0])
+    assert list(forest_table["consumption_vs_usual"]) == pytest.approx([np.log2(1.5), -1.0, 0.0, 1.0])
     assert list(forest_table["voltage_gap_with_neighbours_vs_usual"]) == pytest.approx([0.0, 0.0, -2.0, 2.0])
     assert list(forest_table["phase_unexplained_energy"]) == pytest.approx([1.0, 1.0, 0.0, 0.0])
     assert list(forest_table["transformer_voltage_vs_usual"]) == pytest.approx([-5.0, -5.0, 0.0, 0.0])
@@ -1154,7 +1193,7 @@ def test_build_forest_table_leaves_empty_what_a_caught_home_breaks():
     # Run: the stuck rule caught H1 (on phase A), so the rules untrusted it.
     forest_table, _last_usuals = run_build_forest_table_on_small_street(untrusted_homes={"H1"})
     # Check, column by column (rows: H1, H2, H3, H4):
-    #   consumption: only H1 empty (H2 still gets its own 0.5)
+    #   consumption: only H1 empty (H2 still gets its own -1)
     #   gap: H1 empty (its reading is broken) and H2 empty (H1 was its only neighbour)
     #   unexplained energy: H1 and H2 empty (H1's kWh is part of phase A's sum); phase B is untouched
     #   transformer voltage: unchanged (-5, -5, 0, 0)

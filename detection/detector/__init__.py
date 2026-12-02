@@ -4,6 +4,7 @@ It never runs on its own: callers (evaluation now, the operator app's backend la
 and get results back.
 """
 
-# Front door: the public functions (learn, check_hour, apply_operator_decision, save_model, load_model)
-# are imported here as each part is built. There is no start_memory: the first memory comes inside the
-# trained model.
+# Front door: the public functions callers use, imported here as each one is built (check_hour and
+# apply_operator_decision come later). There is no start_memory: the first memory comes inside the trained model.
+from detector.learning import learn  # a learning year's readings → the trained model
+from detector.trained_model import load_model, save_model  # the trained model, saved into a folder and read back

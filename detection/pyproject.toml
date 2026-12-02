@@ -12,7 +12,8 @@ version = "0.1.0"
 description = "EnergyMind detection system: learns what a normal street looks like, then checks each hour."
 requires-python = ">=3.12"
 # Libraries detector/ uses; their exact versions are pinned in requirements.txt.
-dependencies = ["numpy", "pandas", "scikit-learn", "shap"]
+# joblib saves the forest; pyarrow is what pandas uses to save the trained model's tables (parquet files).
+dependencies = ["joblib", "numpy", "pandas", "pyarrow", "scikit-learn", "shap"]
 
 # Only detector/ and its sub-folders belong to the library (not evaluation/ or tests/).
 [tool.setuptools.packages.find]
@@ -21,3 +22,6 @@ include = ["detector*"]
 # pytest settings: the tests live in tests/.
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# A warning fails the test, here and on GitHub: it usually means a computation went wrong (e.g. the log of a
+# negative number), even when the result looks fine.
+filterwarnings = ["error"]

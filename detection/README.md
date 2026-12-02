@@ -44,7 +44,7 @@ detection/
 ├── outputs/                        generated: saved_model/, practice_results/, final_test_results/
 └── tests/                          conftest.py (shared test data), test_boundaries.py, and one test file
                                     per part, added as each part is built: preparation, rules, features,
-                                    trust, learning so far
+                                    trust, learning, forest, trained model so far
 ```
 
 ## Where each plan step lives
@@ -79,15 +79,19 @@ detection/
 
 From the repository root, with `.venv` active:
 
-    pip install -r detection/requirements.txt    the exact library versions
-    pip install -e detection                     makes `import detector` work; code edits apply immediately
+```
+pip install -r detection/requirements.txt    the exact library versions
+pip install -e detection                     makes `import detector` work; code edits apply immediately
+```
 
 ## Run
 
-    python detection/evaluation/run_learning.py      learns from 2018 → outputs/saved_model/
-    python detection/evaluation/run_practice.py      practice months → outputs/practice_results/ (as often as needed)
-    python detection/evaluation/run_final_test.py    final-test months → outputs/final_test_results/ (once, at the very end)
-    python -m pytest detection/tests                 the automatic checks
+```
+python detection/evaluation/run_learning.py      learns from 2018 → outputs/saved_model/
+python detection/evaluation/run_practice.py      practice months → outputs/practice_results/ (as often as needed)
+python detection/evaluation/run_final_test.py    final-test months → outputs/final_test_results/ (once, at the very end)
+python -m pytest detection/tests                 the automatic checks
+```
 
 Every pull request into `main` also runs these tests on GitHub (the "Detection tests" job in `.github/workflows/ci.yml`).
 
@@ -100,7 +104,7 @@ Two words, used the same way everywhere: a **step** is one of the 11 steps of `d
 | 1 | preparation and rules | 1, 2 | `detector/preparation/`, `detector/rules/` | **built** |
 | 2 | losses, trust, usual, the five features | 3, 4 | `detector/features/`, `detector/trust.py` | **built** |
 | 3 | the replay of the learning year: 2018 hour by hour, giving each hour's forest table rows and trust states; then the remaining real-data checks on 2018 | 10 (learning) | `detector/learning.py` | **built** |
-| 4 | the forest and the trained model: train the forest on the replay's rows, choose the number of trees, set T, score rows; save the trained model with the first memory (the last 28 days of 2018 and the last usuals) | 5, 10 (learning) | `detector/forest/`, `detector/trained_model.py`, `evaluation/run_learning.py` | |
+| 4 | the forest and the trained model: train the forest on the replay's rows, choose the number of trees, set T, score rows; save the trained model with the first memory (the last 28 days of 2018 and the last usuals) | 5, 10 (learning) | `detector/forest/`, `detector/trained_model.py`, `evaluation/run_learning.py` | **built** |
 | 5 | diagnosis | 6 | `detector/diagnosis/` | |
 | 6 | incidents, confidence, cards | 7 | `detector/incidents/` | |
 | 7 | the hourly check | 9 | `detector/hourly_check.py` | |
@@ -108,7 +112,7 @@ Two words, used the same way everywhere: a **step** is one of the 11 steps of `d
 | 9 | feedback | 8 | `detector/feedback/` | |
 | 10 | the final test, at the very end | 10 (final test) | `evaluation/run_final_test.py` | |
 
-Part 1 is built and tested: the homes and phases tables, the input checks, and the definition rules, combined by `rules/findings.py` into one table of findings per hour. Every rule is built for live use: it judges the new hour from the new hour plus the memory. The `evaluation/` scripts don't do anything yet; they start working with part 4.
+Part 1 is built and tested: the homes and phases tables, the input checks, and the definition rules, combined by `rules/findings.py` into one table of findings per hour. Every rule is built for live use: it judges the new hour from the new hour plus the memory. The `evaluation/` scripts start working with part 4, which built `run_learning.py`.
 
 Part 2 is built and tested: the losses fit, the usuals (a home's first usual also counts its unchecked hours), each home's voltage gap with its neighbours, the five features and the forest table (`features/`), and the trust states during learning (`trust.py`). Checked on the real 2018:
 - the losses fit, expected losses = a + b × energy², fitted per phase: b is above 0 on every phase, so the cables' losses grow with the load;
@@ -120,4 +124,15 @@ Part 3 is built and tested: `learning.py` runs the rules on every hour of the le
 - each feature sits around its "as usual" value: consumption 0.99, the two voltage features 0 V, the unexplained energy 0% (as in part 2's check);
 - 1.6% of the home rows are unchecked: the first 6 days of January (no usual yet) and 3 rows at the October clock change; none is untrusted.
 
-To decide in part 4: whether `consumption_vs_usual`, which gives drops much less room than rises, should be taken as a log or capped (the open question in `detection_plan.md`, with the forest).
+Part 4 is built and tested: the forest (`forest/`: picking the training rows, growing the forest until doubling barely changes its flags, T, scoring), the trained model (`trained_model.py`: everything learning produced, saved one file per item and loaded back), and `learn()`, which runs the whole learning year in one call. `consumption_vs_usual` is now the log (base 2) of the ratio, so a drop gets as much room as a rise (half → −1, double → +1); the reasons are in `detection_plan.md`, with the forest. `evaluation/run_learning.py` learned from the real 2018 in 31 minutes and saved the trained model in `outputs/saved_model/` (11 files, about 31 MB):
+- It read 2018 only: 657,000 home readings (75 homes × 8,760 hours), 8,760 transformer readings and 8,760 hours of context. The 2019 rows of the transformer readings and the context were cut off before learning.
+- The forest trained on 606,450 rows: every trusted, measured row from 29 January, as part 3's check predicted.
+- The losses fit came out as in part 2's check. b = 0.000779 (A), 0.000708 (B), 0.000821 (C): the losses grow with the load on every phase. a = 0.0001, 0.0011 and −0.0008 kWh: close to 0. Phase C's negative a puts its curve below 0 only under 0.97 kWh; phase C's quietest hour of 2018 sent 1.88 kWh, and expected losses are never below 0 anyway.
+- The number of trees: learning doubled the forest from 100 trees until at least 95% of the bigger forest's flagged rows had already been flagged by the smaller one: 82.9% at 200 trees, 90.0% at 400, 91.9% at 800, then 95.2% at 1,600, the first to reach 95%. It kept those 1,600 trees, which is also the most allowed.
+- T = −0.6459: 0.1% of the training rows (607 rows, the strangest of 2018) score below it. They were isolated in about 6.5 cuts or fewer, on average over the 1,600 trees (a row scoring −0.5 needs 10.2).
+- The first memory: the last 28 days of 2018 (4 to 31 December: 50,400 home rows and 2,016 phase rows) and 7,344 last usuals.
+
+Checked on the saved model:
+- It loads back exactly: the loaded forest gives every training row the same score as at learning, and T comes out the same.
+- Normal rows are not cut off fast: half the training rows need more than 12.2 cuts on average over the 1,600 trees (an ordinary row in a tree of 256 rows needs 10.2), 88% need 10 or more, and only 1.35% fewer than 8.
+- The 607 flagged rows are the false alarms a normal year raises (learning treats 2018 as normal): about 1.8 a day. Every one has at least one clearly unusual value: a big drop or rise in use (a quarter of the usual or less, or 4 times or more), or another feature outside the middle 98% of training rows. Why the forest flagged each one needs the diagnosis's SHAP reasons. They fall on 56 of the 75 homes, but one home, H004, raises 168 of them: a case for the diagnosis, and to watch in practice.

@@ -50,7 +50,7 @@ PHASES_TABLE_COLUMNS = [
 # ----------------------------------------------------------------------------- the forest table, built each hour (plan step 4)
 # The five features: the values the forest learns from and scores, in the plan's order.
 FOREST_FEATURES = [
-    "consumption_vs_usual",  # the home's kWh ÷ its usual kWh
+    "consumption_vs_usual",  # the log (base 2) of the home's kWh ÷ its usual kWh (0 = as usual)
     "voltage_gap_with_neighbours_vs_usual",  # the home's voltage gap with its neighbours − its usual gap (V)
     "phase_unexplained_energy",  # the % of its phase's energy that nothing explains (its phase's value)
     "transformer_voltage_vs_usual",  # its phase's transformer voltage − its usual (V) (its phase's value)

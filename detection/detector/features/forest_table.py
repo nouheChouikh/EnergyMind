@@ -2,7 +2,8 @@
 
 What it does, for the new hour:
   - the five features, one value per home:
-      consumption_vs_usual: the home's kWh ÷ its usual kWh (1.0 = as usual);
+      consumption_vs_usual: the log (base 2) of the home's kWh ÷ its usual kWh (0 = as usual, +1 = double,
+        -1 = half);
       voltage_gap_with_neighbours_vs_usual: the home's voltage gap with its neighbours − its usual gap (0 V = in
         line, as usual). The gap itself is read from the home's row, where the gap stage wrote it
         (voltage_gap_with_neighbours.py);
@@ -26,7 +27,9 @@ Choices:
   - Each feature function gets the new hour's rows plus values already computed elsewhere (the usuals, the expected
     losses, the rules' answers), so each one can be checked on its own with small made-up numbers.
   - Three forms, each suited to its value:
-      consumption is a ratio: homes differ in size (0.3 kWh more is a lot for a small home, little for a big one);
+      consumption is the log of a ratio: a ratio because homes differ in size (0.3 kWh more is a lot for a small
+        home, little for a big one), and its log so a drop gets as much room as a rise (half and double both sit
+        1 away from 0; a plain ratio squeezes every drop between 0 and 1, while rises go far above 1);
       voltage is a difference: every home sits near 230 V, so volts already mean the same everywhere;
       the unexplained energy is a % of the phase's energy: the transformer meter's error is a % of what it
       measures, so the normal range stays the same at every load.
@@ -56,7 +59,8 @@ from detector.features.usual import (  # the three usuals
 # HOME FEATURES: one value per home row
 # =============================================================================
 def consumption_vs_usual(new_hour_homes, usual_consumption, is_home_untrusted_by_rules):
-    """Each home's kWh at the new hour divided by its usual kWh: 1.0 = as usual, 1.5 = 50% more, 0.2 = 80% less.
+    """Each home's kWh at the new hour compared with its usual kWh: the log (base 2) of kWh ÷ usual.
+    0 = as usual, +1 = double, -1 = half, -2 = a quarter: a drop gets as much room as a rise.
 
     new_hour_homes: the homes table's rows for the hour being checked (one row per home).
     usual_consumption: each home row's usual kWh, as consumption_usuals returns it (empty for a home with no usual yet).
@@ -64,15 +68,19 @@ def consumption_vs_usual(new_hour_homes, usual_consumption, is_home_untrusted_by
     Returns one number per home row, in the same order. Empty when the home sent no kWh, has no usual yet, or was
     untrusted by the rules (its reading is broken, or an outage or a collection failure covers it).
     """
-    # A usual below the minimum counts as the minimum, so a tiny night usual can't make the ratio jump
-    # (0.08 kWh against a usual of 0.01 would read "8 times usual"), and a usual of 0 can't divide by zero.
+    # Before dividing, this hour's kWh and the usual are each raised to the minimum if they are below it:
+    #   - a tiny usual can't make a rise look huge (0.1 kWh against a usual of 0.01 would read "10 times usual"),
+    #     and a usual of 0 can't divide by zero;
+    #   - a tiny reading can't make a drop look huge (the log blows up tiny numbers), and a reading of 0 can't reach
+    #     the log of 0, which doesn't exist.
     # clip(lower=...) raises every value below the minimum up to it; the others, and the empty ones, stay as they are.
-    usual_used = usual_consumption.clip(lower=settings.CONSUMPTION_USUAL_MINIMUM_KWH)
-    # Row by row: this hour's kWh ÷ the usual. Empty wherever either one is empty.
-    ratios = new_hour_homes["kwh"] / usual_used
+    kwh_used = new_hour_homes["kwh"].clip(lower=settings.CONSUMPTION_MINIMUM_KWH)
+    usual_used = usual_consumption.clip(lower=settings.CONSUMPTION_MINIMUM_KWH)
+    # Row by row: the log (base 2) of this hour's kWh ÷ the usual. Empty wherever either one is empty.
+    feature_values = np.log2(kwh_used / usual_used)
     # A reading the rules untrusted gets no value: it's broken, and must never look real to the forest.
-    ratios.loc[is_home_untrusted_by_rules] = np.nan
-    return ratios
+    feature_values.loc[is_home_untrusted_by_rules] = np.nan
+    return feature_values
 
 
 def voltage_gap_with_neighbours_vs_usual(new_hour_homes, usual_voltage_gap_with_neighbours):
