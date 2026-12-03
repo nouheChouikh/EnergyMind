@@ -70,6 +70,21 @@ MAXIMUM_NUMBER_OF_TREES = 1600
 # Practice, which has the answers, tunes it.
 SHARE_OF_TRAINING_ROWS_BELOW_THRESHOLD = 0.001
 
+# ----------------------------------------------------------------------------- the diagnosis: naming the home
+# When energy is missing on a phase, the diagnosis looks for the home whose drop below its usual matches it. Both are
+# added up over the newest NAMING_WINDOW_HOURS hours: one hour wobbles too much to name anyone, while over 24 hours a
+# theft keeps adding up and honest ups and downs cancel out.
+NAMING_WINDOW_HOURS = 24
+# A home is named when its drop is within this share of the missing energy, either way. 0.3 is 30%: for 4.0 kWh
+# missing, a drop from 2.8 to 5.2 kWh. A home hiding 4.0 kWh shows a drop of about 4.0; the 30% leaves room for its
+# own normal ups and downs. A starting value: practice tunes it.
+NAMING_MATCH_TOLERANCE = 0.3
+# Nobody is named unless the missing energy is more than this share of what the phase received over the same hours.
+# 0.01 is 1%. Honest hours stay well below it once added up over 24 hours (it is noise), and with a tiny amount the
+# 30% zone is tiny too, so an honest home could land in it by luck. One home hiding most of its use is about 2 to 3%
+# of its phase. A new theft is still flagged at once; it gets a name once enough energy has gone missing.
+NAMING_MINIMUM_MISSING_SHARE = 0.01
+
 # ----------------------------------------------------------------------------- definition rules (plan step 2)
 # Stuck meter: the whole reading (kWh, V and I) identical this many readings in a row (one reading per hour).
 # Honest meters repeat their whole reading at most 3 readings in a row (dataset checks, 2018).
@@ -102,6 +117,15 @@ VERDICT_STUCK = "stuck_meter"
 VERDICT_OUTAGE_PHASE = "outage_phase"
 VERDICT_OUTAGE_STREET = "outage_street"
 VERDICT_TRANSFORMER_METER = "transformer_meter_problem"  # the transformer's own meter is wrong
+# Given by the diagnosis (a flagged row's two main reasons, matched to a pattern). Where the dataset has the same
+# kind of problem, the same name as its expected verdict.
+VERDICT_VOLTAGE_SAG = "voltage_sag_upstream"  # the transformer's voltage dropped: a grid event, upstream of the homes
+VERDICT_VOLTAGE_SURGE = "voltage_surge_upstream"  # the transformer's voltage rose
+VERDICT_UNDER_REPORTING = "under_reporting"  # energy missing on the phase, and a home's drop matches it: theft suspected
+VERDICT_ENERGY_MISSING_UNATTRIBUTED = "energy_missing_unattributed"  # energy missing, but no home's drop matches it
+VERDICT_METER_VOLTAGE_DRIFT = "meter_voltage_drift"  # one home's voltage reading is off, while its use is normal
+VERDICT_REAL_CHANGE = "normal_real_change"  # the home's use changed, every kWh accounted for: logged, no alarm
+VERDICT_UNKNOWN = "unknown"  # no pattern fits: a person decides
 
 # ----------------------------------------------------------------------------- scopes
 # Where a finding sits.
