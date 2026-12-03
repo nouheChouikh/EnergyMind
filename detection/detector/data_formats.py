@@ -101,3 +101,20 @@ CONFIDENCE_TABLE_COLUMNS = ["verdict", "number_of_alarms", "number_right", "conf
 #   home_id   the home concerned; empty unless the scope is home
 #   verdict   the verdict name (names in settings.py)
 RULE_FINDINGS_COLUMNS = ["timestamp", "scope", "phase", "home_id", "verdict"]
+
+# Diagnoses (the hourly check): one row per diagnosis of a flagged row. The first five columns are the rule findings'
+# own, so both can be matched with the answer key the same way.
+#   scope                                 home, or phase for a verdict about a phase (a voltage sag or surge, missing
+#                                         energy): one row for the phase, not one per flagged home
+#   home_id                               the home concerned; empty when the scope is phase
+#   verdict                               the verdict name (names in settings.py)
+#   is_alarm                              does it raise an alarm? (every verdict except a real change in use)
+#   main_reason, second_reason            the features with the two biggest pushes (SHAP)
+#   suspected_homes                       for missing energy: the named homes, closest match first, e.g. "H07;H12"
+#   score                                 the forest's score (for a phase: its strangest flagged row's)
+#   percent_of_normal_rows_less_strange   how unusual: "more unusual than 99.97% of 2018's normal rows"
+#   confidence                            how often this verdict was right in practice; empty until practice
+DIAGNOSES_COLUMNS = [
+    "timestamp", "scope", "phase", "home_id", "verdict", "is_alarm", "main_reason", "second_reason",
+    "suspected_homes", "score", "percent_of_normal_rows_less_strange", "confidence",
+]

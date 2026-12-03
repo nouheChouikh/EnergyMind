@@ -1,8 +1,192 @@
-"""check_hour(): the new hour + the memory → results, and the new hour's rows for the memory."""
+"""The hourly check: one new hour, start to finish.
 
-# To be built: check_hour() runs one hour through preparation, rules, features, forest, diagnosis and incidents,
-# and returns the results with the new hour's rows to add to the memory and the updated last usuals.
-# The caller keeps the memory (the operator app live; evaluation/shared/replay.py in practice and the final test)
-# and starts it from the first memory stored in the trained model.
-# During learning there is no forest yet: learning.py's check_hour_during_learning does the same hour up to the
-# features, and decides trust with the learning rule instead.
+What it does:
+  - check_hour: takes one new hour (its home rows and phase rows), the memory and the trained model, and returns the
+    hour's complete answer, in one HourlyCheckResult:
+      the rules' findings (broken readings: they never reach the forest), the forest's diagnoses of the flagged rows,
+      the hour's rows for the memory (with their trust states), and the updated last usuals.
+  - one_diagnosis_per_problem: one diagnosis per flagged home, except a verdict about a phase (a voltage sag or surge,
+    missing energy), which gets one diagnosis for the phase.
+
+Why it exists: the operator app's backend calls it once an hour, and practice and the final test call it for every
+hour of 2019 (evaluation/shared/replay.py). The caller keeps the memory: it starts from the first memory stored in the
+trained model, and after each hour adds the hour's rows and keeps the updated last usuals.
+
+check_hour, in order:
+  1. the rules, and which rows they untrust                         (as in learning: learning.py)
+  2. each home's voltage gap, then the usuals and the five features (as in learning)
+  3. the forest scores the rows it can score; below T is flagged
+  4. each flagged row's two main reasons (SHAP) and its verdict     (diagnosis/)
+  5. one diagnosis per problem
+  6. missing energy: the suspected homes, or "energy missing, unattributed" if nobody matches
+  7. whether each diagnosis raises an alarm, and its two scores     (how unusual, the confidence)
+  8. each row's trust state, by the live rule                       (trust.py)
+
+Choices:
+  - Two tables, not one: the rules' findings (what the rules caught: broken readings, which the forest never sees) and
+    the diagnoses (what the forest flagged among the rows it could score). Each says clearly who found what.
+  - SHAP's explainer is made once per run by the caller and passed in: making it takes about 12 seconds.
+  - A verdict about a phase is one problem, so it gives one diagnosis, not one per flagged home: the phase's
+    strangest flagged row (the lowest score) gives its reasons and its score.
+  - The answer covers this hour only. Grouping the same problem's hours into one alert (incidents) is left for later.
+"""
+
+from dataclasses import dataclass  # @dataclass: a labelled box, declared once with the names of its items
+
+import pandas as pd  # tables
+
+from detector import settings  # the verdict and scope names
+from detector import trust  # the rules' answers and the trust states, called as trust.<function>(...)
+from detector.data_formats import (  # the tables' columns
+    DIAGNOSES_COLUMNS,
+    HOMES_MEMORY_COLUMNS,
+    HOMES_TABLE_COLUMNS,
+    PHASES_MEMORY_COLUMNS,
+    PHASES_TABLE_COLUMNS,
+)
+from detector.diagnosis.home_naming import suspected_homes  # the 24-hour match
+from detector.diagnosis.shap_reasons import pushes_toward_strange, two_main_reasons  # the reasons
+from detector.diagnosis.verdict_patterns import is_alarm, verdicts_from_reasons  # the verdicts
+from detector.features.forest_table import build_forest_table  # the usuals and the five features
+from detector.features.voltage_gap_with_neighbours import voltage_gap_with_neighbours  # each home's gap
+from detector.forest.forest_scoring import percent_of_normal_rows_less_strange, score_rows  # scores, how unusual
+from detector.incidents.confidence import confidence_of  # each verdict's confidence
+from detector.rules.findings import find_rule_findings  # every rule on one hour, in order
+
+# The verdicts about a phase rather than a home: they get one diagnosis for the phase.
+PHASE_VERDICTS = [settings.VERDICT_VOLTAGE_SAG, settings.VERDICT_VOLTAGE_SURGE, settings.VERDICT_UNDER_REPORTING]
+
+
+@dataclass
+class HourlyCheckResult:
+    """What check_hour returns, in one labelled box (result.rule_findings, result.diagnoses...)."""
+
+    rule_findings: pd.DataFrame  # what the rules caught at the hour (RULE_FINDINGS_COLUMNS)
+    diagnoses: pd.DataFrame  # what the forest flagged, diagnosed (DIAGNOSES_COLUMNS)
+    new_hour_homes_with_gap_and_trust: pd.DataFrame  # the hour's home rows, for the memory (HOMES_MEMORY_COLUMNS)
+    new_hour_phases_with_trust: pd.DataFrame  # the hour's phase rows, for the memory (PHASES_MEMORY_COLUMNS)
+    updated_last_usuals: pd.DataFrame  # the last usuals with this hour's new medians written in
+
+
+def check_hour(new_hour_homes, new_hour_phases, homes_memory, phases_memory, last_usuals, trained_model, explainer):
+    """One new hour, start to finish (the steps are listed at the top of this file).
+
+    new_hour_homes, new_hour_phases: the homes table's and the phases table's rows for the new hour.
+    homes_memory, phases_memory: the rows of the 28 days before, with their gap and trust (the caller keeps them).
+    last_usuals: the last usuals table, as the previous hour left it.
+    trained_model: the trained model, as load_model returns it.
+    explainer: SHAP's explainer for the trained model's forest (shap_reasons.make_explainer), made once per run.
+    Returns an HourlyCheckResult.
+    """
+    # 1. The rules, with the memory (the stuck checks compare with the hours just before), and which rows they untrust.
+    rule_findings = find_rule_findings(new_hour_homes, new_hour_phases, homes_memory, phases_memory)
+    is_home_untrusted_by_rules = trust.is_home_untrusted_by_rules(new_hour_homes, rule_findings)
+    is_phase_untrusted_by_rules = trust.is_phase_untrusted_by_rules(new_hour_phases, rule_findings)
+
+    # 2. As in learning: each home's voltage gap with its neighbours (written into its row, so the memory keeps it),
+    #    then the usuals and the five features (the forest table), and the last usuals updated.
+    new_hour_homes_with_gap = new_hour_homes.copy()  # copy(): the caller's rows stay as they were
+    new_hour_homes_with_gap["voltage_gap_with_neighbours"] = voltage_gap_with_neighbours(
+        new_hour_homes, is_home_untrusted_by_rules
+    )
+    forest_table, updated_last_usuals = build_forest_table(
+        new_hour_homes_with_gap,
+        new_hour_phases,
+        homes_memory,
+        phases_memory,
+        last_usuals,
+        is_home_untrusted_by_rules,
+        is_phase_untrusted_by_rules,
+        trained_model.losses_fit,
+    )
+
+    # 3. The forest scores the rows it can score (not caught by a rule, measured, every feature filled in). A row
+    #    scoring below T is flagged.
+    is_scorable = trust.is_home_row_scorable(new_hour_homes, is_home_untrusted_by_rules, forest_table)
+    scores = score_rows(trained_model.forest, forest_table[is_scorable])
+    flagged_scores = scores[scores < trained_model.threshold]
+    flagged_rows = forest_table.loc[flagged_scores.index]  # the flagged rows, by their row labels
+
+    # 4. Each flagged row's two main reasons (SHAP) and its verdict (the pattern table).
+    reasons = two_main_reasons(pushes_toward_strange(explainer, flagged_rows))
+    verdict_of_each_flagged_row = verdicts_from_reasons(flagged_rows, reasons)
+
+    # 5. One diagnosis per problem: one row per flagged home, but one row per phase for a verdict about a phase.
+    diagnoses = one_diagnosis_per_problem(
+        flagged_rows, flagged_scores, reasons, verdict_of_each_flagged_row, new_hour_homes
+    )
+
+    # 6. Missing energy: look for the suspected homes over the newest 24 hours (the memory's rows plus the new hour's).
+    #    If nobody matches, the verdict becomes "energy missing, unattributed".
+    is_missing_energy = diagnoses["verdict"] == settings.VERDICT_UNDER_REPORTING
+    if is_missing_energy.any():
+        homes_rows = pd.concat([homes_memory[HOMES_TABLE_COLUMNS], new_hour_homes[HOMES_TABLE_COLUMNS]])
+        phases_rows = pd.concat([phases_memory[PHASES_TABLE_COLUMNS], new_hour_phases[PHASES_TABLE_COLUMNS]])
+        for row_label in diagnoses.index[is_missing_energy]:
+            suspects = suspected_homes(
+                diagnoses.loc[row_label, "phase"], homes_rows, phases_rows, updated_last_usuals, trained_model.losses_fit
+            )
+            if suspects:
+                diagnoses.loc[row_label, "suspected_homes"] = ";".join(suspects)  # e.g. "H07;H12", closest first
+            else:
+                diagnoses.loc[row_label, "verdict"] = settings.VERDICT_ENERGY_MISSING_UNATTRIBUTED
+
+    # 7. Whether each diagnosis raises an alarm, and its two scores: how unusual (against the training rows' scores)
+    #    and the confidence (from practice's table; empty until practice has filled it).
+    diagnoses["is_alarm"] = is_alarm(diagnoses["verdict"])
+    diagnoses["percent_of_normal_rows_less_strange"] = percent_of_normal_rows_less_strange(
+        diagnoses["score"], trained_model.training_rows_with_scores["score"]
+    )
+    diagnoses["confidence"] = confidence_of(diagnoses["verdict"], trained_model.confidence_table)
+
+    # 8. Each row's trust state, by the live rule. Each home row's verdict: its flagged row's verdict, or empty
+    #    (reindex: one value per home row, empty for the rows that weren't flagged).
+    verdict_of_each_home_row = verdict_of_each_flagged_row.reindex(new_hour_homes.index)
+    new_hour_homes_with_gap_and_trust = new_hour_homes_with_gap.copy()
+    new_hour_homes_with_gap_and_trust["trust"] = trust.home_trust_states_live(
+        new_hour_homes, is_home_untrusted_by_rules, forest_table, verdict_of_each_home_row
+    )
+    new_hour_phases_with_trust = new_hour_phases.copy()
+    new_hour_phases_with_trust["trust"] = trust.phase_trust_states_live(
+        new_hour_phases, new_hour_homes, is_phase_untrusted_by_rules, forest_table, verdict_of_each_home_row
+    )
+
+    return HourlyCheckResult(
+        rule_findings=rule_findings,
+        diagnoses=diagnoses[DIAGNOSES_COLUMNS],
+        new_hour_homes_with_gap_and_trust=new_hour_homes_with_gap_and_trust[HOMES_MEMORY_COLUMNS],
+        new_hour_phases_with_trust=new_hour_phases_with_trust[PHASES_MEMORY_COLUMNS],
+        updated_last_usuals=updated_last_usuals,
+    )
+
+
+def one_diagnosis_per_problem(flagged_rows, flagged_scores, reasons, verdict_of_each_flagged_row, new_hour_homes):
+    """The hour's diagnoses, before naming and scores: one row per flagged home row, except a verdict about a phase (a
+    voltage sag or surge, missing energy), which gets one row for the phase, with no home.
+
+    flagged_rows: the forest-table rows that scored below T. flagged_scores: their scores.
+    reasons, verdict_of_each_flagged_row: their two main reasons and their verdicts (same row labels).
+    new_hour_homes: the hour's home rows, which say each flagged row's phase.
+    Returns a table with the row labels 0, 1, 2...
+    """
+    diagnoses = pd.DataFrame(
+        {
+            "timestamp": flagged_rows["timestamp"],
+            "scope": settings.SCOPE_HOME,
+            "phase": new_hour_homes.loc[flagged_rows.index, "phase"],
+            "home_id": flagged_rows["home_id"],
+            "verdict": verdict_of_each_flagged_row,
+            "main_reason": reasons["main_reason"],
+            "second_reason": reasons["second_reason"],
+            "suspected_homes": None,  # filled in for missing energy, in check_hour's step 6
+            "score": flagged_scores,
+        },
+        index=flagged_rows.index,
+    )
+    is_about_phase = diagnoses["verdict"].isin(PHASE_VERDICTS)
+    home_diagnoses = diagnoses[~is_about_phase]  # "~" means "not"
+    # For a phase: sort_values("score") puts the strangest row first, and drop_duplicates keeps only the first row of
+    # each phase and verdict. That row becomes the phase's diagnosis, with no home.
+    phase_diagnoses = diagnoses[is_about_phase].sort_values("score").drop_duplicates(["phase", "verdict"])
+    phase_diagnoses = phase_diagnoses.assign(scope=settings.SCOPE_PHASE, home_id=None)
+    return pd.concat([home_diagnoses, phase_diagnoses]).reset_index(drop=True)  # labels 0, 1, 2... again
