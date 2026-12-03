@@ -622,6 +622,8 @@ def test_learn_connects_the_pieces_right():
     pd.testing.assert_frame_equal(trained_model.street_wiring, make_six_homes_wiring())
     assert trained_model.settings_used == current_settings()
     assert trained_model.library_versions == current_library_versions()
+    # The confidence table is still empty: practice, which has the answers, fills it.
+    assert trained_model.confidence_table.empty
 
 
 def test_learn_keeps_the_last_28_days_as_the_first_memory():

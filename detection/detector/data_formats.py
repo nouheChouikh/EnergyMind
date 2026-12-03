@@ -84,6 +84,15 @@ LAST_USUALS_COLUMNS = ["usual_of", "home_or_phase", "hour_of_day", "day_type", "
 #   a, b   expected cable losses = a + b x E², where E is the transformer's energy on the phase (kWh)
 LOSSES_FIT_COLUMNS = ["phase", "a", "b"]
 
+# ----------------------------------------------------------------------------- learned in practice
+# Confidence table: one row per kind of verdict, filled by practice (which has the answers) and kept in the trained
+# model. Empty until practice has run.
+#   verdict            the verdict name (names in settings.py)
+#   number_of_alarms   how many practice alarms gave this verdict
+#   number_right       how many of them the answer key confirmed
+#   confidence         (number_right + 1) / (number_of_alarms + 2)
+CONFIDENCE_TABLE_COLUMNS = ["verdict", "number_of_alarms", "number_right", "confidence"]
+
 # ----------------------------------------------------------------------------- results
 # Rule findings (plan step 2): one row per finding.
 #   scope     where it sits: home, phase, street or transformer (names in settings.py)

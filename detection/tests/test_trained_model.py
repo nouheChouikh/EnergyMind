@@ -1,7 +1,7 @@
 """Tests for trained_model.py: the trained model's box, saving it and loading it back.
 
 The made-up data: a small trained model built by hand (make_trained_model). Its forest is grown on 300 made-up rows
-and its T comes from their scores; its seven tables are small and different from each other, so a swap would show.
+and its T comes from their scores; its eight tables are small and different from each other, so a swap would show.
 Between them they hold every kind of column the real tables have: timestamps, text, whole numbers, decimals, empty
 values, and row labels that don't start at 0.
 Each test saves into tmp_path: a temporary folder pytest makes for that test and deletes afterwards.
@@ -10,6 +10,7 @@ Each test saves into tmp_path: a temporary folder pytest makes for that test and
 import numpy as np  # np.random.default_rng (a random generator), np.nan (an empty value)
 import pandas as pd  # tables; pd.testing.assert_frame_equal compares two tables
 
+from detector.data_formats import CONFIDENCE_TABLE_COLUMNS  # the confidence table's columns
 from detector.forest.forest_scoring import score_rows
 from detector.forest.forest_training import find_threshold, train_forest
 from detector.trained_model import (  # the code being tested
@@ -17,6 +18,7 @@ from detector.trained_model import (  # the code being tested
     current_library_versions,
     current_settings,
     load_model,
+    save_confidence_table,
     save_model,
 )
 
@@ -88,7 +90,18 @@ def make_trained_model():
         }),
         settings_used=current_settings(),
         library_versions=current_library_versions(),
+        confidence_table=make_confidence_table(),
     )
+
+
+def make_confidence_table():
+    """A small confidence table, as practice would fill it: two kinds of verdict."""
+    return pd.DataFrame({
+        "verdict": ["under_reporting", "meter_voltage_drift"],
+        "number_of_alarms": [10, 4],
+        "number_right": [8, 1],
+        "confidence": [0.75, 2 / 6],  # (8 + 1) / (10 + 2) and (1 + 1) / (4 + 2)
+    })
 
 
 def test_saving_then_loading_gives_back_every_item_unchanged(tmp_path):
@@ -110,6 +123,7 @@ def test_saving_then_loading_gives_back_every_item_unchanged(tmp_path):
     pd.testing.assert_frame_equal(loaded_model.phases_memory, trained_model.phases_memory)
     pd.testing.assert_frame_equal(loaded_model.last_usuals, trained_model.last_usuals)
     pd.testing.assert_frame_equal(loaded_model.street_wiring, trained_model.street_wiring)
+    pd.testing.assert_frame_equal(loaded_model.confidence_table, trained_model.confidence_table)
     # And the small values: T exactly (==, not "about"), the settings and the versions.
     assert loaded_model.threshold == trained_model.threshold
     assert loaded_model.settings_used == trained_model.settings_used
@@ -146,7 +160,7 @@ def test_save_model_writes_one_file_per_item_named_like_the_item(tmp_path):
     # Run.
     save_model(make_trained_model(), tmp_path)
 
-    # Check: exactly the 11 files (iterdir(): everything in the folder; sorted: in alphabetical order).
+    # Check: exactly the 12 files (iterdir(): everything in the folder; sorted: in alphabetical order).
     file_names = sorted(path.name for path in tmp_path.iterdir())
     assert file_names == sorted([
         "forest.joblib",
@@ -160,7 +174,29 @@ def test_save_model_writes_one_file_per_item_named_like_the_item(tmp_path):
         "street_wiring.parquet",
         "settings_used.json",
         "library_versions.json",
+        "confidence_table.parquet",
     ])
+
+
+def test_save_confidence_table_replaces_learnings_empty_table(tmp_path):
+    """Learning saves the model with an empty confidence table; practice then saves its filled table on its own.
+    Loading gives the empty table before, practice's filled table after, and the rest of the model unchanged."""
+    # Prepare: a model saved with an empty confidence table, as learning saves it.
+    trained_model = make_trained_model()
+    trained_model.confidence_table = pd.DataFrame(columns=CONFIDENCE_TABLE_COLUMNS)
+    save_model(trained_model, tmp_path)
+    # Before practice: loading works and gives the empty table, with the right columns (practice's first step).
+    model_before_practice = load_model(tmp_path)
+    assert model_before_practice.confidence_table.empty
+    assert list(model_before_practice.confidence_table.columns) == CONFIDENCE_TABLE_COLUMNS
+
+    # Run: practice saves its filled table.
+    save_confidence_table(make_confidence_table(), tmp_path)
+
+    # Check: loading now gives practice's table, exactly, and the rest is unchanged (T, for example).
+    model_after_practice = load_model(tmp_path)
+    pd.testing.assert_frame_equal(model_after_practice.confidence_table, make_confidence_table())
+    assert model_after_practice.threshold == trained_model.threshold
 
 
 def test_current_settings_records_every_setting_as_it_is():
