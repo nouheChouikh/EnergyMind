@@ -30,7 +30,7 @@ SETTINGS
 1. THE PROBLEMS, PER TYPE AND LEVEL
             type                  level  number_of_problems  number_noticed  number_named_right  median_hours_until_first_alarm
  holiday_absence                 medium                   2               1                   1                             5.0
- holiday_absence                obvious                   2               2                   0                            16.0
+ holiday_absence                obvious                   2               2                   0                           168.5
  holiday_absence                 subtle                   2               1                   1                            39.0
 impossible_value               negative                   2               2                   2                             0.0
 impossible_value                  spike                   2               2                   2                             0.0
@@ -54,90 +54,90 @@ impossible_value voltage_zero_with_load                   2               2     
      stuck_meter                 subtle                   2               2                   2                             2.0
            theft                 medium                   3               2                   1                             7.5
            theft                obvious                   3               3                   3                             6.0
-           theft                 subtle                   3               3                   1                            12.0
+           theft                 subtle                   3               3                   0                            12.0
    voltage_drift                 medium                   2               2                   1                            14.5
    voltage_drift                obvious                   2               1                   1                            19.0
    voltage_drift                 subtle                   2               1                   1                            69.0
-     voltage_sag                 medium                   1               0                   0                             NaN
-     voltage_sag                obvious                   1               0                   0                             NaN
-     voltage_sag                 subtle                   1               1                   0                             0.0
-   voltage_surge                 medium                   1               0                   0                             NaN
-   voltage_surge                obvious                   1               0                   0                             NaN
-   voltage_surge                 subtle                   1               0                   0                             NaN
+     voltage_sag                 medium                   1               1                   1                             0.0
+     voltage_sag                obvious                   1               1                   1                             0.0
+     voltage_sag                 subtle                   1               1                   1                             0.0
+   voltage_surge                 medium                   1               1                   1                             0.0
+   voltage_surge                obvious                   1               1                   1                             0.0
+   voltage_surge                 subtle                   1               1                   1                             0.0
 
 2. THE ALARMS, PER VERDICT AND WHO FOUND THEM
 found_by                     verdict  number_of_alarms  number_false  number_verdict_right
-  forest energy_missing_unattributed               153            42                   110
-  forest         meter_voltage_drift               117           102                    11
-  forest             under_reporting                96             0                    74
+  forest energy_missing_unattributed               155            43                   111
+  forest         meter_voltage_drift                15             5                    10
+  forest             under_reporting                97             0                    70
   forest                     unknown                 3             3                     0
-  forest        voltage_sag_upstream                43            31                     0
-  forest      voltage_surge_upstream                 1             1                     0
    rules            impossible_value                14             0                    14
    rules     missing_data_all_meters                17             0                    17
    rules      missing_data_one_meter               126             0                   126
    rules                outage_phase                11             0                    11
    rules               outage_street                10             0                    10
    rules                 stuck_meter               192             0                   192
+   rules        voltage_sag_upstream                 9             0                     9
+   rules      voltage_surge_upstream                20             0                    20
   days judged: 184
-  false alarms: 179 of 783 alarms, so 1.0 a day on this street
+  false alarms: 51 of 669 alarms, so 0.3 a day on this street
 
 3. EVERY PROBLEM
-event_id             type                  level  scope phase affected_homes               start                 end  is_problem_noticed  is_problem_named_right  hours_until_first_alarm                                             verdicts_given_by_alarms
-    E001  holiday_absence                obvious   home     A           H039 2019-01-02 04:00:00 2019-01-21 03:00:00                True                   False                     10.0                     energy_missing_unattributed;voltage_sag_upstream
-    E002            theft                obvious   home     B           H073 2019-01-05 00:00:00 2019-01-18 23:00:00                True                    True                      0.0     energy_missing_unattributed;under_reporting;voltage_sag_upstream
-    E003            theft                obvious   home     C           H018 2019-01-10 00:00:00 2019-01-12 23:00:00                True                    True                     16.0                                                      under_reporting
-    E004      missing_all                 subtle street   ABC                2019-01-25 12:00:00 2019-01-25 12:00:00                True                    True                      0.0                                              missing_data_all_meters
-    E005    outage_street                obvious street   ABC                2019-01-29 08:00:00 2019-01-29 13:00:00                True                    True                      0.0                                                        outage_street
-    E017  holiday_absence                 subtle   home     B           H063 2019-03-05 04:00:00 2019-03-10 03:00:00                True                   False                     39.0                          energy_missing_unattributed;under_reporting
-    E018      stuck_meter                obvious   home     A           H024 2019-03-05 12:00:00 2019-03-08 11:00:00                True                    True                      2.0                                                          stuck_meter
-    E019            theft                 subtle   home     B           H050 2019-03-06 04:00:00 2019-03-20 03:00:00                True                    True                     15.0     energy_missing_unattributed;under_reporting;voltage_sag_upstream
-    E020            theft                obvious   home     C           H061 2019-03-06 13:00:00 2019-03-20 12:00:00                True                    True                      6.0     energy_missing_unattributed;under_reporting;voltage_sag_upstream
-    E021 impossible_value                  spike   home     A           H013 2019-03-10 12:00:00 2019-03-10 12:00:00                True                    True                      0.0                                                     impossible_value
-    E022  holiday_absence                 medium   home     B           H016 2019-03-12 18:00:00 2019-03-22 17:00:00                True                   False                      5.0     energy_missing_unattributed;under_reporting;voltage_sag_upstream
-    E023     outage_phase                 medium  phase     A                2019-03-17 12:00:00 2019-03-17 14:00:00                True                    True                      0.0                                                         outage_phase
-    E024 impossible_value               negative   home     B           H063 2019-03-28 00:00:00 2019-03-28 01:00:00                True                    True                      0.0                                                     impossible_value
-    E025    outage_street                 subtle street   ABC                2019-03-30 06:00:00 2019-03-30 06:00:00                True                    True                      0.0                                                        outage_street
-    E036      missing_all                obvious street   ABC                2019-05-04 03:00:00 2019-05-04 14:00:00                True                    True                      0.0                                              missing_data_all_meters
-    E037  holiday_absence                 subtle   home     C           H035 2019-05-09 08:00:00 2019-05-14 07:00:00               False                    True                      NaN                                                                     
-    E038      missing_one                obvious   home     A           H067 2019-05-10 21:00:00 2019-05-12 20:00:00                True                    True                      0.0                                               missing_data_one_meter
-    E039 impossible_value                  spike   home     C           H054 2019-05-11 17:00:00 2019-05-11 19:00:00                True                    True                      0.0                                                     impossible_value
-    E040     outage_phase                 subtle  phase     B                2019-05-20 00:00:00 2019-05-20 00:00:00                True                    True                      0.0                                                         outage_phase
-    E041      stuck_meter                 medium   home     A           H024 2019-05-21 22:00:00 2019-05-22 21:00:00                True                    True                      2.0                                                          stuck_meter
-    E042      missing_one                 medium   home     B           H043 2019-05-23 20:00:00 2019-05-24 07:00:00                True                    True                      0.0                                               missing_data_one_meter
-    E043     outage_phase                obvious  phase     C                2019-05-25 21:00:00 2019-05-26 02:00:00                True                    True                      0.0                                                         outage_phase
-    E044      voltage_sag                 subtle  phase     B                2019-05-27 22:00:00 2019-05-27 22:00:00                True                   False                      0.0                                                  meter_voltage_drift
-    E045 impossible_value voltage_zero_with_load   home     A           H013 2019-05-29 12:00:00 2019-05-29 14:00:00                True                    True                      0.0                                                     impossible_value
-    E055     outage_phase                 subtle  phase     C                2019-07-02 14:00:00 2019-07-02 14:00:00                True                    True                      0.0                                                         outage_phase
-    E056    voltage_surge                 subtle  phase     B                2019-07-06 16:00:00 2019-07-06 19:00:00               False                   False                      NaN                                                                     
-    E057      stuck_meter                obvious   home     C           H035 2019-07-08 07:00:00 2019-07-11 06:00:00                True                    True                      2.0                                                          stuck_meter
-    E058      missing_all                 medium street   ABC                2019-07-16 18:00:00 2019-07-16 21:00:00                True                    True                      0.0                                              missing_data_all_meters
-    E059    voltage_drift                 subtle   home     C           H042 2019-07-20 03:00:00 2019-07-27 02:00:00               False                   False                      NaN                                                                     
-    E060 impossible_value voltage_zero_with_load   home     B           H041 2019-07-23 10:00:00 2019-07-23 11:00:00                True                    True                      0.0                                                     impossible_value
-    E061           new_ac                 medium   home     B           H043 2019-07-23 20:00:00 2019-07-30 19:00:00               False                    True                      NaN                                                                     
-    E062 impossible_value               negative   home     B           H070 2019-07-25 21:00:00 2019-07-25 23:00:00                True                    True                      0.0                                                     impossible_value
-    E063      missing_one                 medium   home     A           H005 2019-07-26 21:00:00 2019-07-27 08:00:00                True                    True                      0.0                                               missing_data_one_meter
-    E064      missing_one                 subtle   home     C           H002 2019-07-31 16:00:00 2019-07-31 18:00:00                True                    True                      0.0                                               missing_data_one_meter
-    E078            theft                 subtle   home     B           H063 2019-09-01 02:00:00 2019-09-08 01:00:00                True                   False                     12.0                     energy_missing_unattributed;voltage_sag_upstream
-    E079    voltage_drift                 medium   home     B           H043 2019-09-02 04:00:00 2019-09-16 03:00:00                True                    True                      7.0                      energy_missing_unattributed;meter_voltage_drift
-    E080      voltage_sag                obvious  phase     A                2019-09-05 08:00:00 2019-09-05 11:00:00               False                   False                      NaN                                                                     
-    E081           new_ac                 subtle   home     B           H028 2019-09-08 08:00:00 2019-09-15 07:00:00               False                    True                      NaN                                                                     
-    E082      stuck_meter                 subtle   home     B           H058 2019-09-10 11:00:00 2019-09-10 16:00:00                True                    True                      2.0                                                          stuck_meter
-    E083      voltage_sag                 medium  phase     A                2019-09-15 02:00:00 2019-09-15 05:00:00               False                   False                      NaN                                                                     
-    E084    voltage_surge                 medium  phase     C                2019-09-16 12:00:00 2019-09-16 15:00:00               False                   False                      NaN                                                                     
-    E085    voltage_surge                obvious  phase     B                2019-09-18 19:00:00 2019-09-19 06:00:00               False                   False                      NaN                                                                     
-    E086  holiday_absence                 medium   home     C           H025 2019-09-20 07:00:00 2019-09-30 06:00:00               False                    True                      NaN                                                                     
-    E087            theft                 medium   home     A           H067 2019-09-22 07:00:00 2019-09-25 06:00:00               False                   False                      NaN                                                                     
-    E088    voltage_drift                 medium   home     B           H008 2019-09-22 23:00:00 2019-09-29 22:00:00                True                   False                     22.0                          energy_missing_unattributed;under_reporting
-    E089            theft                 subtle   home     B           H046 2019-09-26 16:00:00 2019-09-29 15:00:00                True                   False                      7.0                          energy_missing_unattributed;under_reporting
-    E090      missing_one                obvious   home     C           H017 2019-09-28 17:00:00 2019-09-30 16:00:00                True                    True                      0.0                                               missing_data_one_meter
-    E100    outage_street                 medium street   ABC                2019-11-02 07:00:00 2019-11-02 09:00:00                True                    True                      0.0                                                        outage_street
-    E101            theft                 medium   home     B           H027 2019-11-04 13:00:00 2019-11-18 12:00:00                True                   False                      6.0 energy_missing_unattributed;meter_voltage_drift;voltage_sag_upstream
-    E102    voltage_drift                 subtle   home     B           H072 2019-11-05 22:00:00 2019-11-19 21:00:00                True                    True                     69.0 energy_missing_unattributed;meter_voltage_drift;voltage_sag_upstream
-    E103      stuck_meter                 subtle   home     C           H059 2019-11-06 02:00:00 2019-11-06 07:00:00                True                    True                      2.0                                                          stuck_meter
-    E104  holiday_absence                obvious   home     C           H032 2019-11-07 21:00:00 2019-11-26 20:00:00                True                   False                     22.0 energy_missing_unattributed;meter_voltage_drift;voltage_sag_upstream
-    E105    voltage_drift                obvious   home     B           H070 2019-11-14 04:00:00 2019-11-28 03:00:00                True                    True                     19.0 energy_missing_unattributed;meter_voltage_drift;voltage_sag_upstream
-    E106            theft                 medium   home     A           H012 2019-11-18 10:00:00 2019-11-25 09:00:00                True                    True                      9.0                          energy_missing_unattributed;under_reporting
-    E107    voltage_drift                obvious   home     B           H071 2019-11-19 15:00:00 2019-11-26 14:00:00               False                   False                      NaN                                                                     
-    E108      missing_one                 subtle   home     B           H031 2019-11-26 00:00:00 2019-11-26 02:00:00                True                    True                      0.0                                               missing_data_one_meter
-    E109      stuck_meter                 medium   home     A           H038 2019-11-27 14:00:00 2019-11-28 13:00:00                True                    True                      2.0                                                          stuck_meter
+event_id             type                  level  scope phase affected_homes               start                 end  is_problem_noticed  is_problem_named_right  hours_until_first_alarm                        verdicts_given_by_alarms
+    E001  holiday_absence                obvious   home     A           H039 2019-01-02 04:00:00 2019-01-21 03:00:00                True                   False                     87.0                     energy_missing_unattributed
+    E002            theft                obvious   home     B           H073 2019-01-05 00:00:00 2019-01-18 23:00:00                True                    True                      0.0     energy_missing_unattributed;under_reporting
+    E003            theft                obvious   home     C           H018 2019-01-10 00:00:00 2019-01-12 23:00:00                True                    True                     16.0                                 under_reporting
+    E004      missing_all                 subtle street   ABC                2019-01-25 12:00:00 2019-01-25 12:00:00                True                    True                      0.0                         missing_data_all_meters
+    E005    outage_street                obvious street   ABC                2019-01-29 08:00:00 2019-01-29 13:00:00                True                    True                      0.0                                   outage_street
+    E017  holiday_absence                 subtle   home     B           H063 2019-03-05 04:00:00 2019-03-10 03:00:00                True                   False                     39.0     energy_missing_unattributed;under_reporting
+    E018      stuck_meter                obvious   home     A           H024 2019-03-05 12:00:00 2019-03-08 11:00:00                True                    True                      2.0                                     stuck_meter
+    E019            theft                 subtle   home     B           H050 2019-03-06 04:00:00 2019-03-20 03:00:00                True                   False                     15.0     energy_missing_unattributed;under_reporting
+    E020            theft                obvious   home     C           H061 2019-03-06 13:00:00 2019-03-20 12:00:00                True                    True                      6.0     energy_missing_unattributed;under_reporting
+    E021 impossible_value                  spike   home     A           H013 2019-03-10 12:00:00 2019-03-10 12:00:00                True                    True                      0.0                                impossible_value
+    E022  holiday_absence                 medium   home     B           H016 2019-03-12 18:00:00 2019-03-22 17:00:00                True                   False                      5.0     energy_missing_unattributed;under_reporting
+    E023     outage_phase                 medium  phase     A                2019-03-17 12:00:00 2019-03-17 14:00:00                True                    True                      0.0                                    outage_phase
+    E024 impossible_value               negative   home     B           H063 2019-03-28 00:00:00 2019-03-28 01:00:00                True                    True                      0.0                                impossible_value
+    E025    outage_street                 subtle street   ABC                2019-03-30 06:00:00 2019-03-30 06:00:00                True                    True                      0.0                                   outage_street
+    E036      missing_all                obvious street   ABC                2019-05-04 03:00:00 2019-05-04 14:00:00                True                    True                      0.0                         missing_data_all_meters
+    E037  holiday_absence                 subtle   home     C           H035 2019-05-09 08:00:00 2019-05-14 07:00:00               False                    True                      NaN                                                
+    E038      missing_one                obvious   home     A           H067 2019-05-10 21:00:00 2019-05-12 20:00:00                True                    True                      0.0                          missing_data_one_meter
+    E039 impossible_value                  spike   home     C           H054 2019-05-11 17:00:00 2019-05-11 19:00:00                True                    True                      0.0                                impossible_value
+    E040     outage_phase                 subtle  phase     B                2019-05-20 00:00:00 2019-05-20 00:00:00                True                    True                      0.0                                    outage_phase
+    E041      stuck_meter                 medium   home     A           H024 2019-05-21 22:00:00 2019-05-22 21:00:00                True                    True                      2.0                                     stuck_meter
+    E042      missing_one                 medium   home     B           H043 2019-05-23 20:00:00 2019-05-24 07:00:00                True                    True                      0.0                          missing_data_one_meter
+    E043     outage_phase                obvious  phase     C                2019-05-25 21:00:00 2019-05-26 02:00:00                True                    True                      0.0                                    outage_phase
+    E044      voltage_sag                 subtle  phase     B                2019-05-27 22:00:00 2019-05-27 22:00:00                True                    True                      0.0                            voltage_sag_upstream
+    E045 impossible_value voltage_zero_with_load   home     A           H013 2019-05-29 12:00:00 2019-05-29 14:00:00                True                    True                      0.0                                impossible_value
+    E055     outage_phase                 subtle  phase     C                2019-07-02 14:00:00 2019-07-02 14:00:00                True                    True                      0.0                                    outage_phase
+    E056    voltage_surge                 subtle  phase     B                2019-07-06 16:00:00 2019-07-06 19:00:00                True                    True                      0.0                          voltage_surge_upstream
+    E057      stuck_meter                obvious   home     C           H035 2019-07-08 07:00:00 2019-07-11 06:00:00                True                    True                      2.0                                     stuck_meter
+    E058      missing_all                 medium street   ABC                2019-07-16 18:00:00 2019-07-16 21:00:00                True                    True                      0.0                         missing_data_all_meters
+    E059    voltage_drift                 subtle   home     C           H042 2019-07-20 03:00:00 2019-07-27 02:00:00               False                   False                      NaN                                                
+    E060 impossible_value voltage_zero_with_load   home     B           H041 2019-07-23 10:00:00 2019-07-23 11:00:00                True                    True                      0.0                                impossible_value
+    E061           new_ac                 medium   home     B           H043 2019-07-23 20:00:00 2019-07-30 19:00:00               False                    True                      NaN                                                
+    E062 impossible_value               negative   home     B           H070 2019-07-25 21:00:00 2019-07-25 23:00:00                True                    True                      0.0                                impossible_value
+    E063      missing_one                 medium   home     A           H005 2019-07-26 21:00:00 2019-07-27 08:00:00                True                    True                      0.0                          missing_data_one_meter
+    E064      missing_one                 subtle   home     C           H002 2019-07-31 16:00:00 2019-07-31 18:00:00                True                    True                      0.0                          missing_data_one_meter
+    E078            theft                 subtle   home     B           H063 2019-09-01 02:00:00 2019-09-08 01:00:00                True                   False                     12.0                     energy_missing_unattributed
+    E079    voltage_drift                 medium   home     B           H043 2019-09-02 04:00:00 2019-09-16 03:00:00                True                    True                      7.0 energy_missing_unattributed;meter_voltage_drift
+    E080      voltage_sag                obvious  phase     A                2019-09-05 08:00:00 2019-09-05 11:00:00                True                    True                      0.0                            voltage_sag_upstream
+    E081           new_ac                 subtle   home     B           H028 2019-09-08 08:00:00 2019-09-15 07:00:00               False                    True                      NaN                                                
+    E082      stuck_meter                 subtle   home     B           H058 2019-09-10 11:00:00 2019-09-10 16:00:00                True                    True                      2.0                                     stuck_meter
+    E083      voltage_sag                 medium  phase     A                2019-09-15 02:00:00 2019-09-15 05:00:00                True                    True                      0.0                            voltage_sag_upstream
+    E084    voltage_surge                 medium  phase     C                2019-09-16 12:00:00 2019-09-16 15:00:00                True                    True                      0.0                          voltage_surge_upstream
+    E085    voltage_surge                obvious  phase     B                2019-09-18 19:00:00 2019-09-19 06:00:00                True                    True                      0.0                          voltage_surge_upstream
+    E086  holiday_absence                 medium   home     C           H025 2019-09-20 07:00:00 2019-09-30 06:00:00               False                    True                      NaN                                                
+    E087            theft                 medium   home     A           H067 2019-09-22 07:00:00 2019-09-25 06:00:00               False                   False                      NaN                                                
+    E088    voltage_drift                 medium   home     B           H008 2019-09-22 23:00:00 2019-09-29 22:00:00                True                   False                     22.0     energy_missing_unattributed;under_reporting
+    E089            theft                 subtle   home     B           H046 2019-09-26 16:00:00 2019-09-29 15:00:00                True                   False                      7.0     energy_missing_unattributed;under_reporting
+    E090      missing_one                obvious   home     C           H017 2019-09-28 17:00:00 2019-09-30 16:00:00                True                    True                      0.0                          missing_data_one_meter
+    E100    outage_street                 medium street   ABC                2019-11-02 07:00:00 2019-11-02 09:00:00                True                    True                      0.0                                   outage_street
+    E101            theft                 medium   home     B           H027 2019-11-04 13:00:00 2019-11-18 12:00:00                True                   False                      6.0                     energy_missing_unattributed
+    E102    voltage_drift                 subtle   home     B           H072 2019-11-05 22:00:00 2019-11-19 21:00:00                True                    True                     69.0 energy_missing_unattributed;meter_voltage_drift
+    E103      stuck_meter                 subtle   home     C           H059 2019-11-06 02:00:00 2019-11-06 07:00:00                True                    True                      2.0                                     stuck_meter
+    E104  holiday_absence                obvious   home     C           H032 2019-11-07 21:00:00 2019-11-26 20:00:00                True                   False                    250.0                     energy_missing_unattributed
+    E105    voltage_drift                obvious   home     B           H070 2019-11-14 04:00:00 2019-11-28 03:00:00                True                    True                     19.0 energy_missing_unattributed;meter_voltage_drift
+    E106            theft                 medium   home     A           H012 2019-11-18 10:00:00 2019-11-25 09:00:00                True                    True                      9.0     energy_missing_unattributed;under_reporting
+    E107    voltage_drift                obvious   home     B           H071 2019-11-19 15:00:00 2019-11-26 14:00:00               False                   False                      NaN                                                
+    E108      missing_one                 subtle   home     B           H031 2019-11-26 00:00:00 2019-11-26 02:00:00                True                    True                      0.0                          missing_data_one_meter
+    E109      stuck_meter                 medium   home     A           H038 2019-11-27 14:00:00 2019-11-28 13:00:00                True                    True                      2.0                                     stuck_meter
