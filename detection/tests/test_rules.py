@@ -8,12 +8,18 @@ Street tests follow one order: plant home problems in the homes table, build the
 homes' total and count include them), plant transformer problems in the phases table, then cut both tables.
 """
 
+import numpy as np  # np.nan: an empty value
 import pandas as pd  # tables
 import pytest  # the test tool; @pytest.mark.parametrize runs one test once per value in a list
 
+from detector import settings  # the verdict names
 from detector.data_formats import RULE_FINDINGS_COLUMNS  # the findings table's expected columns
 from detector.preparation.tables import build_homes_table, build_phases_table  # builds the two tables
 from detector.rules.findings import find_rule_findings  # the code being tested
+from detector.rules.sag_and_surge_rules import (  # the code being tested
+    sag_and_surge_findings,
+    sag_and_surge_limits_from_learning_year,
+)
 from detector.rules.home_rules import is_home_impossible, is_home_missing, is_home_stuck  # the code being tested
 from detector.rules.street_rules import (  # the code being tested
     are_all_homes_missing,
@@ -734,3 +740,82 @@ def test_phase_outage_and_a_home_problem_elsewhere_both_appear(homes_table, tran
     findings = findings_at(homes_table, phases_table, friday(12))
     # Check: the outage on B, and H5's impossible reading.
     assert rows(findings) == {("phase", "B", None, "outage_phase"), ("home", "C", "H5", "impossible_value")}
+
+
+# =============================================================================
+# SAGS AND SURGES (sag_and_surge_rules.py): fixed limits, checked once the transformer's usual is known
+# =============================================================================
+# A sag: the grid's voltage drops, so on that phase the transformer's voltage falls far below its usual. A surge: it
+# rises far above. The rule compares each phase's transformer_voltage_vs_usual (the transformer's voltage minus its
+# usual, in volts: one of the forest's five numbers) with two limits worked out from the learning year.
+def make_new_hour_with_transformer_moves(transformer_move_of_each_phase):
+    """A pretend new hour (Friday 12:00) where each phase's transformer moved away from its usual by the volts given,
+    with one home per phase. Returns the home rows and the forest table, holding only the columns the rule reads.
+
+    transformer_move_of_each_phase: {phase: volts}, e.g. {"A": -6.0, "B": 0.2, "C": np.nan} (np.nan: no value).
+    Each home row carries its own phase's move, as build_forest_table writes it. The home rows and the forest table
+    share the row labels 10, 11, 12 (not 0, 1, 2), as rows cut from a bigger table do.
+    """
+    phases = list(transformer_move_of_each_phase)  # the dictionary's keys, in order: ["A", "B", "C"]
+    row_labels = [10, 11, 12]
+    new_hour_homes = pd.DataFrame({"home_id": ["H1", "H2", "H3"], "phase": phases}, index=row_labels)
+    forest_table = pd.DataFrame(
+        {
+            "timestamp": friday(12),
+            "home_id": ["H1", "H2", "H3"],
+            "transformer_voltage_vs_usual": list(transformer_move_of_each_phase.values()),
+        },
+        index=row_labels,
+    )
+    return new_hour_homes, forest_table
+
+
+def test_sag_and_surge_limits_are_3_times_the_learning_years_largest_moves():
+    """In the learning year, the transformer moved between -1.7 V and +1.45 V away from its usual. The limits are 3
+    times those: -5.1 V (a sag goes further below) and +4.35 V (a surge goes further above)."""
+    # Prepare: five learning-year rows; only their transformer move matters here.
+    training_rows = pd.DataFrame({"transformer_voltage_vs_usual": [-1.7, -0.4, 0.0, 0.6, 1.45]})
+
+    # Run.
+    sag_limit_vs_usual_v, surge_limit_vs_usual_v = sag_and_surge_limits_from_learning_year(training_rows)
+
+    # Check. pytest.approx: "equal, up to the last decimals" (a computer stores 3 x -1.7 as -5.1000000000000005).
+    assert sag_limit_vs_usual_v == pytest.approx(-5.1)
+    assert surge_limit_vs_usual_v == pytest.approx(4.35)
+
+
+def test_sag_and_surge_findings_name_each_phase_past_a_limit():
+    """With the limits at -5.1 V and +4.35 V: phase A, 6 V below its usual, has a sag; phase B, 5 V above, has a
+    surge; phase C, 5 V below (not past -5.1 V), has nothing. One finding per phase, about the phase (no home)."""
+    # Prepare.
+    new_hour_homes, forest_table = make_new_hour_with_transformer_moves({"A": -6.0, "B": 5.0, "C": -5.0})
+
+    # Run.
+    findings = sag_and_surge_findings(
+        forest_table, new_hour_homes, sag_limit_vs_usual_v=-5.1, surge_limit_vs_usual_v=4.35
+    )
+
+    # Check: the findings table's columns, the two findings, and their hour.
+    assert list(findings.columns) == RULE_FINDINGS_COLUMNS
+    assert rows(findings) == {
+        ("phase", "A", None, settings.VERDICT_VOLTAGE_SAG),
+        ("phase", "B", None, settings.VERDICT_VOLTAGE_SURGE),
+    }
+    assert set(findings["timestamp"]) == {friday(12)}
+
+
+def test_sag_and_surge_findings_skip_a_phase_with_no_transformer_move():
+    """A phase with no value gets no finding: a rule already caught its transformer reading (an outage reads 0 V,
+    which must not be reported a second time as a huge sag), or it has no usual yet. An hour with nothing past a
+    limit gives an empty table, with the findings table's columns."""
+    # Prepare: phase A has no value; B and C moved a little.
+    new_hour_homes, forest_table = make_new_hour_with_transformer_moves({"A": np.nan, "B": 0.3, "C": -0.8})
+
+    # Run.
+    findings = sag_and_surge_findings(
+        forest_table, new_hour_homes, sag_limit_vs_usual_v=-5.1, surge_limit_vs_usual_v=4.35
+    )
+
+    # Check.
+    assert findings.empty
+    assert list(findings.columns) == RULE_FINDINGS_COLUMNS

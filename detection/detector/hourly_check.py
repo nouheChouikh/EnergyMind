@@ -5,8 +5,8 @@ What it does:
     hour's complete answer, in one HourlyCheckResult:
       the rules' findings (broken readings: they never reach the forest), the forest's diagnoses of the flagged rows,
       the hour's rows for the memory (with their trust states), and the updated last usuals.
-  - one_diagnosis_per_problem: one diagnosis per flagged home, except a verdict about a phase (a voltage sag or surge,
-    missing energy), which gets one diagnosis for the phase.
+  - one_diagnosis_per_problem: one diagnosis per flagged home, except a verdict about a phase (missing energy), which
+    gets one diagnosis for the phase.
 
 Why it exists: the operator app's backend calls it once an hour, and practice and the final test call it for every
 hour of 2019 (evaluation/shared/replay.py). The caller keeps the memory: it starts from the first memory stored in the
@@ -15,6 +15,7 @@ trained model, and after each hour adds the hour's rows and keeps the updated la
 check_hour, in order:
   1. the rules, and which rows they untrust                         (as in learning: learning.py)
   2. each home's voltage gap, then the usuals and the five features (as in learning)
+  2b. sags and surges, now that the transformer's usual is known    (rules/sag_and_surge_rules.py)
   3. the forest scores the rows it can score; below T is flagged
   4. each flagged row's two main reasons (SHAP) and its verdict     (diagnosis/)
   5. one diagnosis per problem
@@ -51,10 +52,12 @@ from detector.features.forest_table import build_forest_table  # the usuals and 
 from detector.features.voltage_gap_with_neighbours import voltage_gap_with_neighbours  # each home's gap
 from detector.forest.forest_scoring import percent_of_normal_rows_less_strange, score_rows  # scores, how unusual
 from detector.incidents.confidence import confidence_of  # each verdict's confidence
+from detector.rules import sag_and_surge_rules  # the sag and surge rule, called as sag_and_surge_rules.<function>(...)
 from detector.rules.findings import find_rule_findings  # every rule on one hour, in order
 
-# The verdicts about a phase rather than a home: they get one diagnosis for the phase.
-PHASE_VERDICTS = [settings.VERDICT_VOLTAGE_SAG, settings.VERDICT_VOLTAGE_SURGE, settings.VERDICT_UNDER_REPORTING]
+# The forest's verdicts about a phase rather than a home: they get one diagnosis for the phase. (Sags and surges are
+# about a phase too, but the sag and surge rule finds them, not the forest.)
+PHASE_VERDICTS = [settings.VERDICT_UNDER_REPORTING]
 
 
 @dataclass
@@ -100,6 +103,24 @@ def check_hour(new_hour_homes, new_hour_phases, homes_memory, phases_memory, las
         trained_model.losses_fit,
     )
 
+    # 2b. Sags and surges: each phase's transformer voltage against the two limits worked out from the learning year.
+    #     It runs here because it needs the transformer's usual, which step 2 just computed. Its findings join the
+    #     rules' findings, stacked only when there are some (stacking an empty table onto a full one turns pandas'
+    #     timestamps into plain objects): with no sag or surge, the rules' findings stay exactly as they were.
+    sag_limit_vs_usual_v, surge_limit_vs_usual_v = sag_and_surge_rules.sag_and_surge_limits_from_learning_year(
+        trained_model.training_rows_with_scores
+    )
+    sag_and_surge_findings = sag_and_surge_rules.sag_and_surge_findings(
+        forest_table, new_hour_homes, sag_limit_vs_usual_v, surge_limit_vs_usual_v
+    )
+    phases_with_a_sag_or_surge = list(sag_and_surge_findings["phase"])  # e.g. ["B"]; empty most hours
+    rule_findings_with_sags_and_surges = rule_findings
+    if not sag_and_surge_findings.empty:
+        if rule_findings.empty:
+            rule_findings_with_sags_and_surges = sag_and_surge_findings
+        else:
+            rule_findings_with_sags_and_surges = pd.concat([rule_findings, sag_and_surge_findings], ignore_index=True)
+
     # 3. The forest scores the rows it can score (not caught by a rule, measured, every feature filled in). A row
     #    scoring below T is flagged.
     is_scorable = trust.is_home_row_scorable(new_hour_homes, is_home_untrusted_by_rules, forest_table)
@@ -144,15 +165,15 @@ def check_hour(new_hour_homes, new_hour_phases, homes_memory, phases_memory, las
     verdict_of_each_home_row = verdict_of_each_flagged_row.reindex(new_hour_homes.index)
     new_hour_homes_with_gap_and_trust = new_hour_homes_with_gap.copy()
     new_hour_homes_with_gap_and_trust["trust"] = trust.home_trust_states_live(
-        new_hour_homes, is_home_untrusted_by_rules, forest_table, verdict_of_each_home_row
+        new_hour_homes, is_home_untrusted_by_rules, forest_table, verdict_of_each_home_row, phases_with_a_sag_or_surge
     )
     new_hour_phases_with_trust = new_hour_phases.copy()
     new_hour_phases_with_trust["trust"] = trust.phase_trust_states_live(
-        new_hour_phases, new_hour_homes, is_phase_untrusted_by_rules, forest_table, verdict_of_each_home_row
+        new_hour_phases, new_hour_homes, is_phase_untrusted_by_rules, forest_table, phases_with_a_sag_or_surge
     )
 
     return HourlyCheckResult(
-        rule_findings=rule_findings,
+        rule_findings=rule_findings_with_sags_and_surges,
         diagnoses=diagnoses[DIAGNOSES_COLUMNS],
         new_hour_homes_with_gap_and_trust=new_hour_homes_with_gap_and_trust[HOMES_MEMORY_COLUMNS],
         new_hour_phases_with_trust=new_hour_phases_with_trust[PHASES_MEMORY_COLUMNS],
@@ -161,8 +182,8 @@ def check_hour(new_hour_homes, new_hour_phases, homes_memory, phases_memory, las
 
 
 def one_diagnosis_per_problem(flagged_rows, flagged_scores, reasons, verdict_of_each_flagged_row, new_hour_homes):
-    """The hour's diagnoses, before naming and scores: one row per flagged home row, except a verdict about a phase (a
-    voltage sag or surge, missing energy), which gets one row for the phase, with no home.
+    """The hour's diagnoses, before naming and scores: one row per flagged home row, except a verdict about a phase
+    (missing energy), which gets one row for the phase, with no home.
 
     flagged_rows: the forest-table rows that scored below T. flagged_scores: their scores.
     reasons, verdict_of_each_flagged_row: their two main reasons and their verdicts (same row labels).

@@ -25,10 +25,10 @@ Choices:
   - Two kinds of trust states. During learning there's no forest yet, since learning is what makes it: a row the
     forest could score is trusted, because the learning year is assumed mostly normal. Live, the forest and the
     diagnosis decide those rows: a flagged row whose verdict raises an alarm is untrusted (a problem must not feed the
-    usual), a real change in use stays trusted (it becomes the new normal), and a voltage sag or surge untrusts its
-    whole phase (a grid event untrusts everything it touches). Everything else is the same in both: a row the rules
-    untrusted is untrusted; an estimated reading is trusted (the utility's own value, kept for history, never
-    scored); a row with an empty feature is unchecked (nobody could check it).
+    usual), a real change in use stays trusted (it becomes the new normal), and a voltage sag or surge (found by the
+    sag and surge rule) untrusts its whole phase (a grid event untrusts everything it touches). Everything else is
+    the same in both: a row the rules untrusted is untrusted; an estimated reading is trusted (the utility's own
+    value, kept for history, never scored); a row with an empty feature is unchecked (nobody could check it).
   - A phase row only feeds the transformer voltage usual, so only its own reading decides its trust state. Its
     unexplained energy plays no part: a caught home meter empties it, but says nothing about the transformer's
     voltage.
@@ -170,32 +170,19 @@ def phase_trust_states_during_learning(new_hour_phases, new_hour_homes, is_phase
 # =============================================================================
 # TRUST STATES LIVE: the forest and the diagnosis decide
 # =============================================================================
-# The verdicts about the grid itself, upstream of the homes: they untrust everything on their phase.
-GRID_EVENT_VERDICTS = [settings.VERDICT_VOLTAGE_SAG, settings.VERDICT_VOLTAGE_SURGE]
-
-
-def phases_with_a_grid_event(new_hour_homes, verdict_of_each_home_row):
-    """The phases where a flagged home row got a voltage sag or surge verdict, e.g. ["B"].
-
-    verdict_of_each_home_row: one verdict per home row, in the same order as new_hour_homes; empty (None) for a row
-    that wasn't flagged.
-    """
-    is_grid_event = verdict_of_each_home_row.isin(GRID_EVENT_VERDICTS).to_numpy()  # to_numpy(): row by row, in order
-    return list(new_hour_homes.loc[is_grid_event, "phase"].unique())
-
-
-def home_trust_states_live(new_hour_homes, is_home_untrusted_by_rules, forest_table, verdict_of_each_home_row):
+def home_trust_states_live(new_hour_homes, is_home_untrusted_by_rules, forest_table, verdict_of_each_home_row,
+                           phases_with_a_sag_or_surge):
     """Each home row's trust state at the new hour, live: trusted, untrusted or unchecked.
 
     new_hour_homes, is_home_untrusted_by_rules, forest_table: as for is_home_row_scorable.
     verdict_of_each_home_row: one verdict per home row, in the same order; empty (None) for a row that wasn't flagged.
+    phases_with_a_sag_or_surge: the phases where the sag and surge rule found one at the new hour, e.g. ["B"].
     Returns one trust state per home row, in the same order. The caller writes them into the home rows (column trust),
     so they go into the memory.
     """
     is_estimated = new_hour_homes["estimated"] == 1
     is_scorable = is_home_row_scorable(new_hour_homes, is_home_untrusted_by_rules, forest_table)
-    grid_event_phases = phases_with_a_grid_event(new_hour_homes, verdict_of_each_home_row)
-    is_on_a_phase_with_a_grid_event = new_hour_homes["phase"].isin(grid_event_phases)
+    is_on_a_phase_with_a_sag_or_surge = new_hour_homes["phase"].isin(phases_with_a_sag_or_surge)
     is_flagged = verdict_of_each_home_row.notna()  # notna: "is there a verdict?" (flagged rows only have one)
     is_flagged_with_an_alarm = is_flagged & (verdict_of_each_home_row != settings.VERDICT_REAL_CHANGE)
     # np.select gives each row the trust state of the first line that holds:
@@ -208,7 +195,7 @@ def home_trust_states_live(new_hour_homes, is_home_untrusted_by_rules, forest_ta
     trust_states = np.select(
         [
             is_home_untrusted_by_rules.to_numpy(),
-            is_on_a_phase_with_a_grid_event.to_numpy(),
+            is_on_a_phase_with_a_sag_or_surge.to_numpy(),
             is_estimated.to_numpy(),
             ~is_scorable.to_numpy(),
             is_flagged_with_an_alarm.to_numpy(),
@@ -226,15 +213,15 @@ def home_trust_states_live(new_hour_homes, is_home_untrusted_by_rules, forest_ta
 
 
 def phase_trust_states_live(new_hour_phases, new_hour_homes, is_phase_untrusted_by_rules, forest_table,
-                            verdict_of_each_home_row):
+                            phases_with_a_sag_or_surge):
     """Each phase row's trust state at the new hour, live: trusted, untrusted or unchecked.
 
     new_hour_phases, new_hour_homes, is_phase_untrusted_by_rules, forest_table: as for
         phase_trust_states_during_learning.
-    verdict_of_each_home_row: one verdict per home row, in new_hour_homes's order; empty (None) if not flagged.
+    phases_with_a_sag_or_surge: the phases where the sag and surge rule found one at the new hour, e.g. ["B"].
     Returns one trust state per phase row, in the same order. The caller writes them into the phase rows.
     """
-    has_a_grid_event = new_hour_phases["phase"].isin(phases_with_a_grid_event(new_hour_homes, verdict_of_each_home_row))
+    has_a_sag_or_surge = new_hour_phases["phase"].isin(phases_with_a_sag_or_surge)
     # As during learning: a phase whose transformer voltage feature is empty on its homes' rows had no usual voltage.
     is_feature_empty_on_home_row = forest_table["transformer_voltage_vs_usual"].isna().to_numpy()
     phases_with_empty_feature = new_hour_homes.loc[is_feature_empty_on_home_row, "phase"]
@@ -247,7 +234,7 @@ def phase_trust_states_live(new_hour_phases, new_hour_homes, is_phase_untrusted_
     trust_states = np.select(
         [
             is_phase_untrusted_by_rules.to_numpy(),
-            has_a_grid_event.to_numpy(),
+            has_a_sag_or_surge.to_numpy(),
             is_transformer_voltage_feature_empty.to_numpy(),
         ],
         [settings.TRUST_UNTRUSTED, settings.TRUST_UNTRUSTED, settings.TRUST_UNCHECKED],

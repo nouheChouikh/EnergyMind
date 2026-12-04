@@ -103,6 +103,18 @@ IMPOSSIBLE_KWH_FACTOR = 1.5
 # among themselves (between 10% and 90%, e.g, 45%), no street rule fires: the evidence contradicts itself.
 NEARLY_ALL_SHARE = 0.9
 
+# ----------------------------------------------------------------------------- sags and surges
+# A sag (the grid's voltage drops) or a surge (it rises) shows on the transformer's voltage, upstream of every home.
+# The rule compares each phase's transformer voltage with its usual, once the usual is known. Its two limits are
+# this many times the transformer's largest moves away from its usual in the learning year:
+#   learning year 2018: largest moves -1.70 V and +1.45 V, so a sag is more than 5.10 V below its usual, and a surge
+#   more than 4.35 V above.
+# Why 3: a normal year never went past 1 time, so a normal hour stays well clear of 3 times.
+# Why a rule and not the forest: the forest can't tell a move just past what it learned from a far bigger one (it
+# gave the same score to -3 V and -45 V), and in practice it named none of the 6 real sags and surges. Checked in
+# practice: those 6 moved between 8.4 V and 45.3 V from the same hours a day earlier, all past these limits.
+SAG_AND_SURGE_LIMIT_MULTIPLIER = 3
+
 # ----------------------------------------------------------------------------- input checks (plan step 1)
 # What the median reading must look like, to catch wrong units.
 HOME_VOLTAGE_MEDIAN_RANGE = (200.0, 260.0)  # volts on a 230 V network (kilovolts would be near 0.23)
@@ -117,14 +129,17 @@ VERDICT_STUCK = "stuck_meter"
 VERDICT_OUTAGE_PHASE = "outage_phase"
 VERDICT_OUTAGE_STREET = "outage_street"
 VERDICT_TRANSFORMER_METER = "transformer_meter_problem"  # the transformer's own meter is wrong
-# Given by the diagnosis (a flagged row's two main reasons, matched to a pattern). Where the dataset has the same
-# kind of problem, the same name as its expected verdict.
+# Given by the sag and surge rule (rules/sag_and_surge_rules.py), once the transformer's usual is known.
 VERDICT_VOLTAGE_SAG = "voltage_sag_upstream"  # the transformer's voltage dropped: a grid event, upstream of the homes
 VERDICT_VOLTAGE_SURGE = "voltage_surge_upstream"  # the transformer's voltage rose
+# Given by the diagnosis (a flagged row's two main reasons, matched to a pattern). Where the dataset has the same
+# kind of problem, the same name as its expected verdict.
 VERDICT_UNDER_REPORTING = "under_reporting"  # energy missing on the phase, and a home's drop matches it: theft suspected
 VERDICT_ENERGY_MISSING_UNATTRIBUTED = "energy_missing_unattributed"  # energy missing, but no home's drop matches it
 VERDICT_METER_VOLTAGE_DRIFT = "meter_voltage_drift"  # one home's voltage reading is off, while its use is normal
-VERDICT_REAL_CHANGE = "normal_real_change"  # the home's use changed, every kWh accounted for: logged, no alarm
+# A real change in use: the home's use changed with every kWh accounted for, or the street's own use moved the
+# transformer's voltage a little. Logged, no alarm.
+VERDICT_REAL_CHANGE = "normal_real_change"
 VERDICT_UNKNOWN = "unknown"  # no pattern fits: a person decides
 
 # ----------------------------------------------------------------------------- scopes

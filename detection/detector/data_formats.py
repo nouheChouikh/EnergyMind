@@ -104,8 +104,8 @@ RULE_FINDINGS_COLUMNS = ["timestamp", "scope", "phase", "home_id", "verdict"]
 
 # Diagnoses (the hourly check): one row per diagnosis of a flagged row. The first five columns are the rule findings'
 # own, so both can be matched with the answer key the same way.
-#   scope                                 home, or phase for a verdict about a phase (a voltage sag or surge, missing
-#                                         energy): one row for the phase, not one per flagged home
+#   scope                                 home, or phase for a verdict about a phase (missing energy): one row for
+#                                         the phase, not one per flagged home
 #   home_id                               the home concerned; empty when the scope is phase
 #   verdict                               the verdict name (names in settings.py)
 #   is_alarm                              does it raise an alarm? (every verdict except a real change in use)

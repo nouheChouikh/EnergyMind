@@ -156,16 +156,18 @@ def test_pushes_toward_strange_on_an_hour_with_no_flagged_row():
 @pytest.mark.parametrize(
     "main_reason, second_reason, values, expected_verdict",
     [
-        # The transformer's voltage is the main reason, 8 V below its usual: a sag upstream of the homes.
-        ("transformer_voltage_vs_usual", "hour", {"transformer_voltage_vs_usual": -8.0},
-         settings.VERDICT_VOLTAGE_SAG),
-        # The same, 8 V above its usual: a surge.
-        ("transformer_voltage_vs_usual", "voltage_gap_with_neighbours_vs_usual", {"transformer_voltage_vs_usual": 8.0},
-         settings.VERDICT_VOLTAGE_SURGE),
-        # The transformer's voltage first, consumption second: the grid-event row and the real-change row both fit.
-        # Read from the top, the grid event wins (one home's change in use can't move the transformer's voltage).
-        ("transformer_voltage_vs_usual", "consumption_vs_usual", {"transformer_voltage_vs_usual": -8.0, "consumption_vs_usual": 2.0},
-         settings.VERDICT_VOLTAGE_SAG),
+        # The transformer's voltage is the main reason, 1.1 V below its usual (the size of November's cold evenings):
+        # the street's own use lowered it, a real change in use. A real sag goes past the sag and surge rule's limits
+        # (sag_and_surge_rules.py), so it's that rule's job, not the forest's.
+        ("transformer_voltage_vs_usual", "hour", {"transformer_voltage_vs_usual": -1.1},
+         settings.VERDICT_REAL_CHANGE),
+        # The same, 1.3 V above its usual: a real change in use too.
+        ("transformer_voltage_vs_usual", "voltage_gap_with_neighbours_vs_usual", {"transformer_voltage_vs_usual": 1.3},
+         settings.VERDICT_REAL_CHANGE),
+        # The transformer's voltage first, missing energy second (2.0% missing): the theft lines are read first, so
+        # it's theft suspected, not a real change.
+        ("transformer_voltage_vs_usual", "phase_unexplained_energy", {"transformer_voltage_vs_usual": -1.1, "phase_unexplained_energy": 2.0},
+         settings.VERDICT_UNDER_REPORTING),
         # Consumption first, missing energy second (2.5% of the phase's energy missing): theft suspected. The
         # real-change row doesn't fit, because the unexplained energy is one of the two reasons.
         ("consumption_vs_usual", "phase_unexplained_energy", {"consumption_vs_usual": -3.0, "phase_unexplained_energy": 2.5},
@@ -192,7 +194,8 @@ def test_pushes_toward_strange_on_an_hour_with_no_flagged_row():
          settings.VERDICT_UNKNOWN),
     ],
     ids=[
-        "sag", "surge", "grid event before real change", "theft, consumption first", "theft, missing energy first",
+        "transformer below usual", "transformer above usual", "theft checked before transformer",
+        "theft, consumption first", "theft, missing energy first",
         "energy appearing", "meter drift", "real drop, voltage gap first", "real change, consumption first",
         "no pattern fits",
     ],

@@ -13,10 +13,9 @@ The pattern table. It is read from top to bottom, and the first line that fits g
 
   main reason              second reason            also needs        verdict                      alarm?
   -----------------------  -----------------------  ----------------  ---------------------------  ------
-  transformer voltage      anything                 below its usual   voltage sag upstream         yes
-  transformer voltage      anything                 above its usual   voltage surge upstream       yes
   unexplained energy       anything                 energy missing    under-reporting (*)          yes
   anything                 unexplained energy       energy missing    under-reporting (*)          yes
+  transformer voltage      anything                                   real change in use           no
   voltage gap              not consumption                            meter voltage drift          yes
   consumption              not unexplained energy                     real change in use           no
   not unexplained energy   consumption                                real change in use           no
@@ -28,8 +27,14 @@ The pattern table. It is read from top to bottom, and the first line that fits g
   matches, the verdict becomes energy missing, unattributed.
 
 Choices:
-  - The transformer's voltage needs no other check: it is one value for the whole phase, measured upstream of every
-    home, and no single home can move it.
+  - The transformer's voltage as main reason is a real change in use. A big move (a real sag or surge) goes past the
+    sag and surge rule's limits (sag_and_surge_rules.py), which raises that alarm itself. A small move comes from the
+    street's own use: when the whole street uses more, the transformer's voltage dips a little. In November 2019 the
+    forest's 25 false sags dipped 0.8 to 1.4 V on cold evenings, and in practice none of its 44 sag and surge alarms
+    was right. The theft lines come first, so missing energy still wins.
+  - The transformer's voltage stays one of the forest's five numbers for now: besides false flags, it also helped
+    flag the hours that caught real meter drifts in November (E102 and E105, transformer about 0.9 V below its
+    usual). Taking it out needs a new forest and a practice run to judge, so it's left for later.
   - Under-reporting and real change are mirror images: the home's use changed and energy is missing -> theft
     suspected; the home's use changed and every kWh is accounted for -> real change. The energy balance tells them
     apart.
@@ -59,15 +64,13 @@ def verdicts_from_reasons(flagged_rows, reasons):
         two_reasons = {main_reason, reasons.loc[row_label, "second_reason"]}  # a set, to ask "is X one of the two?"
         is_energy_missing = row["phase_unexplained_energy"] > 0  # the transformer sent more than the homes recorded
 
-        if main_reason == "transformer_voltage_vs_usual":
-            # The transformer's voltage moved, upstream of every home: below its usual, a sag; above, a surge.
-            if row["transformer_voltage_vs_usual"] < 0:
-                verdict = settings.VERDICT_VOLTAGE_SAG
-            else:
-                verdict = settings.VERDICT_VOLTAGE_SURGE
-        elif "phase_unexplained_energy" in two_reasons and is_energy_missing:
+        if "phase_unexplained_energy" in two_reasons and is_energy_missing:
             # Energy is missing on the phase: theft suspected.
             verdict = settings.VERDICT_UNDER_REPORTING
+        elif main_reason == "transformer_voltage_vs_usual":
+            # The transformer's voltage moved a little: the street's own use moved it (a big move, a real sag or
+            # surge, is the sag and surge rule's job: sag_and_surge_rules.py).
+            verdict = settings.VERDICT_REAL_CHANGE
         elif main_reason == "voltage_gap_with_neighbours_vs_usual" and "consumption_vs_usual" not in two_reasons:
             # The home's voltage is off while its use isn't: its meter's voltage reading drifted.
             verdict = settings.VERDICT_METER_VOLTAGE_DRIFT

@@ -2,7 +2,7 @@
 
 What it does: learns the five-week street (the street test_learning.py uses for learn(): six homes, one hour a day at
 18:00, from Monday 8 January to Sunday 11 February 2018), then checks one more hour, day 36 (Monday 12 February,
-18:00), with one situation planted in it per test: nothing, a home a rule catches, a theft.
+18:00), with one situation planted in it per test: nothing, a home a rule catches, a theft, a voltage sag.
 
 Why it exists: each piece check_hour calls is tested on its own elsewhere (the rules, the features, the forest, the
 diagnosis, the scores, the trust rule). These tests check that check_hour connects them right: that a planted problem
@@ -25,9 +25,9 @@ Choices:
     hour a day, so the "stuck meter" rule, which compares with the hours just before, can't fire.)
   - The street has one hour a day, so the newest 24 hours never hold a full day: naming the home always finds nobody
     here ("energy missing, no home named"). Naming itself is tested in test_diagnosis.py, with 40 hours of data.
-  - No voltage sag test here: a clean sag moves one feature only, so whether it's flagged depends on the forest, not
-    on check_hour. Its two pieces are tested where they live: the verdict in test_diagnosis.py, and "a grid event
-    untrusts its whole phase" in test_trust.py.
+  - A voltage sag is planted too: the sag and surge rule finds it with a fixed limit, so the result doesn't depend on
+    the forest. Its pieces are also tested where they live: the rule in test_rules.py, and "a sag untrusts its whole
+    phase" in test_trust.py.
   - A real change in use can't be planted reliably on this street: each home has a single neighbour, so one home's
     change moves its neighbour's voltage gap too. The trust rule's "a real change stays trusted" is tested directly in
     test_trust.py.
@@ -230,3 +230,28 @@ def test_check_hour_on_a_theft():
     trust = trust_of_each_home(result)
     assert trust["H3"] == "untrusted"
     assert [trust["H1"], trust["H2"], trust["H5"], trust["H6"]] == ["trusted", "trusted", "trusted", "trusted"]
+
+
+def test_check_hour_on_a_sag_finds_it_by_rule_and_untrusts_its_phase():
+    """Phase B's transformer reads 211 V, 20 V below its usual 231 V. The tests' learning rows moved between -1.35 V
+    and +1.25 V away from their usual, so the sag limit is 3 x -1.35 = -4.05 V: the sag and surge rule finds a sag on
+    phase B, whatever the forest does. Phase B's row and its two homes (H3, H4) are untrusted; phases A and C, and
+    their homes, stay trusted. If the forest flags a phase B home, its main reason is the transformer, so its verdict
+    is a real change in use: no second alarm for the same sag."""
+    # Run: phase B's transformer voltage drops; the homes' readings stay ordinary.
+    result = run_check_hour(transformer_changes={"voltage_v_B": 211.0})
+
+    # Check: one rule finding, a sag about phase B (no home).
+    assert len(result.rule_findings) == 1
+    finding = result.rule_findings.iloc[0]  # iloc[0]: the first (and only) row
+    assert finding["scope"] == settings.SCOPE_PHASE
+    assert finding["phase"] == "B"
+    assert pd.isna(finding["home_id"])  # isna: "is it empty?"
+    assert finding["verdict"] == settings.VERDICT_VOLTAGE_SAG
+    # Phase B and its homes untrusted; everything else trusted.
+    assert trust_of_each_phase(result) == {"A": "trusted", "B": "untrusted", "C": "trusted"}
+    assert trust_of_each_home(result) == {
+        "H1": "trusted", "H2": "trusted", "H3": "untrusted", "H4": "untrusted", "H5": "trusted", "H6": "trusted",
+    }
+    # No diagnosis raises an alarm.
+    assert not result.diagnoses["is_alarm"].any()
