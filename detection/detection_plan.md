@@ -203,7 +203,7 @@ Every hour, the operator app sends the new hour's readings plus a memory: the pa
 
 **Report:**
 - recall and precision, per type and size;
-- false alarms per 100 meter-days;
+- false alarms per day on the street (there is one street: 75 homes);
 - false fraud suspicions;
 - grid events confused with house problems;
 - hours until the first alert;
