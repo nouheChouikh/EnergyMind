@@ -2,7 +2,8 @@
 
 What it does: checks each diagnosis module on small made-up data where the right answer is known in advance. One
 section per module, in the order they're built: the reasons (shap_reasons.py), then the verdicts
-(verdict_patterns.py), then naming the home (home_naming.py).
+(verdict_patterns.py), then naming the home (home_naming.py), then the night check before a meter voltage drift
+(night_gap_check.py).
 
 Why it exists: the diagnosis decides whether a flagged row raises an alarm, and what the alarm is called. A reason in
 the wrong order, or a pattern that misfires, would quietly raise false alarms or hide a real problem.
@@ -27,6 +28,10 @@ from detector.data_formats import (  # the tables' columns
     LOSSES_FIT_COLUMNS,
 )
 from detector.diagnosis.home_naming import suspected_homes  # the code being tested
+from detector.diagnosis.night_gap_check import (  # the code being tested
+    is_home_voltage_gap_normal_last_night,
+    normal_voltage_gap_with_neighbours_at_night,
+)
 from detector.diagnosis.shap_reasons import (  # the code being tested
     make_explainer,
     pushes_toward_strange,
@@ -206,9 +211,32 @@ def test_verdicts_from_reasons_follow_the_table(main_reason, second_reason, valu
     flagged_rows = pd.DataFrame([make_row_to_explain("H4", **values)], index=[30], columns=FOREST_TABLE_COLUMNS)
     reasons = pd.DataFrame({"main_reason": [main_reason], "second_reason": [second_reason]}, index=[30])
 
-    # Run and check: one verdict, under the row's label.
-    verdicts = verdicts_from_reasons(flagged_rows, reasons)
+    # Run and check: one verdict, under the row's label. In every case, H4's voltage gap was off last night (False):
+    # only the meter drift line reads it, and the next test covers a normal night.
+    verdicts = verdicts_from_reasons(
+        flagged_rows, reasons, is_home_voltage_gap_normal_last_night=pd.Series([False], index=[30])
+    )
     assert verdicts.to_dict() == {30: expected_verdict}  # to_dict(): {row label: verdict}
+
+
+def test_verdicts_from_reasons_voltage_gap_normal_last_night_is_a_real_change():
+    """The meter drift pattern (the voltage gap first, consumption not among the two reasons), but the home's gap was
+    normal last night: the street's own use moved its gap this evening. A real change in use, not a meter drift."""
+    # Prepare: the same row as the "meter drift" case above: H4's gap is 3.0 V off its usual, and its two reasons are
+    # the voltage gap, then the transformer's voltage.
+    flagged_rows = pd.DataFrame(
+        [make_row_to_explain("H4", voltage_gap_with_neighbours_vs_usual=3.0)], index=[30], columns=FOREST_TABLE_COLUMNS
+    )
+    reasons = pd.DataFrame(
+        {"main_reason": ["voltage_gap_with_neighbours_vs_usual"], "second_reason": ["transformer_voltage_vs_usual"]},
+        index=[30],
+    )
+
+    # Run and check: H4's gap was normal last night (True), so a real change in use.
+    verdicts = verdicts_from_reasons(
+        flagged_rows, reasons, is_home_voltage_gap_normal_last_night=pd.Series([True], index=[30])
+    )
+    assert verdicts.to_dict() == {30: settings.VERDICT_REAL_CHANGE}
 
 
 def test_is_alarm_for_every_verdict_but_a_real_change():
@@ -376,3 +404,91 @@ def test_suspected_homes_names_nobody_when_an_hour_is_incomplete():
     # Run and check: one of the 24 hours is incomplete, so nobody is named. (Without that rule, H2 would be named
     # from the 23 complete hours.)
     assert run_suspected_homes(recorded_kwh, really_used_kwh) == []
+
+
+# =============================================================================
+# THE NIGHT CHECK (night_gap_check.py): helpers
+# =============================================================================
+# The idea being tested: on a cold evening, heavy use further down the cable lowers the voltage along it, so a home's
+# voltage gap with its neighbours moves even though its meter is fine. At night almost nobody uses power and that
+# tilt disappears, while a drifted meter's error stays. So before calling a meter drift, the diagnosis looks at the
+# home's last night (01:00 to 05:00): was its gap far from its usual gap then too?
+#
+# The memory: Tuesday 5 March 2019 00:00 to Wednesday 6 March 18:00 (both weekdays). It holds two nights: Tuesday's
+# 01:00 to 05:00 (the night before last) and Wednesday's (last night). The hour being checked is Wednesday 19:00.
+NIGHT_CHECK_MEMORY_HOURS = pd.date_range("2019-03-05 00:00", "2019-03-06 18:00", freq="h")
+
+
+def make_homes_memory_with_gaps(gaps_of_each_home):
+    """The memory's home rows over NIGHT_CHECK_MEMORY_HOURS (only the columns the night check reads).
+
+    gaps_of_each_home: {home: (daytime gap, gap the night before last, gap last night)}, in volts. A home's gap is its
+    daytime gap at every hour, except from 01:00 to 05:00: the night before last on Tuesday, last night on Wednesday.
+    Example: {"H1": (-1.0, -1.0, -4.0)}: H1's gap is -1.0 V at every hour, except -4.0 V last night.
+    """
+    rows = []
+    for home, (daytime_gap, night_before_last_gap, last_night_gap) in gaps_of_each_home.items():
+        for hour in NIGHT_CHECK_MEMORY_HOURS:
+            gap = daytime_gap
+            if 1 <= hour.hour <= 5 and hour.day == 5:  # Tuesday 01:00 to 05:00
+                gap = night_before_last_gap
+            if 1 <= hour.hour <= 5 and hour.day == 6:  # Wednesday 01:00 to 05:00
+                gap = last_night_gap
+            rows.append({"timestamp": hour, "home_id": home, "day_type": "weekday", "voltage_gap_with_neighbours": gap})
+    return pd.DataFrame(rows)
+
+
+def make_last_usual_gaps(usual_gap_of_each_home):
+    """Last usuals saying each home's usual voltage gap at every hour of a weekday, e.g. {"H1": -1.0}."""
+    rows = []
+    for home, usual_gap in usual_gap_of_each_home.items():
+        for hour_of_day in range(24):
+            rows.append({
+                "usual_of": settings.USUAL_OF_VOLTAGE_GAP_WITH_NEIGHBOURS, "home_or_phase": home,
+                "hour_of_day": hour_of_day, "day_type": "weekday", "usual": usual_gap,
+            })
+    return pd.DataFrame(rows, columns=LAST_USUALS_COLUMNS)
+
+
+# =============================================================================
+# THE NIGHT CHECK (night_gap_check.py)
+# =============================================================================
+def test_normal_voltage_gap_with_neighbours_at_night_is_the_99th_percentile_of_night_distances():
+    """The night limit: the 99th percentile of the learning year's night hours' distances from the usual gap (01:00 to
+    05:00 only), whichever side of the usual they were on."""
+    # Prepare: 101 night rows (at 03:00), 0.00, 0.01, ..., 1.00 V away from their usual gap; the ones more than 0.50 V
+    # away are below the usual (negative). And 20 daytime rows (at 19:00), 9 V above their usual.
+    distances = [hundredths / 100 for hundredths in range(101)]  # 0.00, 0.01, ..., 1.00
+    night_gaps_vs_usual = [distance if distance <= 0.5 else -distance for distance in distances]
+    training_rows = pd.DataFrame({
+        "hour": [3] * 101 + [19] * 20,
+        "voltage_gap_with_neighbours_vs_usual": night_gaps_vs_usual + [9.0] * 20,
+    })
+
+    # Run and check: 99% of the 101 night distances are at or below 0.99 V. Counting the daytime rows would give 9 V;
+    # keeping the signs would give 0.49 V.
+    assert normal_voltage_gap_with_neighbours_at_night(training_rows) == pytest.approx(0.99)
+
+
+def test_is_home_voltage_gap_normal_last_night_compares_last_nights_gap_with_its_usual():
+    """Normal when the median of the home's last night's gaps (its newest 5 night hours), each minus its usual, is
+    within the limit, either way. Daytime hours and older nights don't count. A home with no night value to check
+    counts as normal: its voltage reading is only called drifted when its night shows it."""
+    # Prepare (the limit is 1.10 V):
+    #   H1: usual gap -1.0 V; last night -4.0 V, 3.0 V below its usual: not normal (a drifted meter).
+    #   H2: usual gap -4.0 V (far down its cable); last night -4.3 V, only 0.3 V from its usual: normal. Its daytime
+    #       gap, -1.0 V, is 3.0 V above its usual: the daytime doesn't count.
+    #   H3: usual gap 0.0 V; the night before last 3.0 V above it, last night 0.2 V: normal. Only last night counts.
+    #   H4: no usual gap remembered, so no night value to check: counts as normal.
+    homes_memory = make_homes_memory_with_gaps({
+        "H1": (-1.0, -1.0, -4.0),
+        "H2": (-1.0, -4.0, -4.3),
+        "H3": (0.0, 3.0, 0.2),
+        "H4": (0.0, 0.0, 3.0),
+    })
+    last_usuals = make_last_usual_gaps({"H1": -1.0, "H2": -4.0, "H3": 0.0})
+    flagged_rows = pd.DataFrame({"home_id": ["H1", "H2", "H3", "H4"]}, index=[40, 41, 42, 43])
+
+    # Run and check: one yes/no per flagged row, under its own label.
+    answers = is_home_voltage_gap_normal_last_night(flagged_rows, homes_memory, last_usuals, 1.10)
+    assert answers.to_dict() == {40: False, 41: True, 42: True, 43: True}

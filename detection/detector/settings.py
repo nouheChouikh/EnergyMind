@@ -115,6 +115,21 @@ NEARLY_ALL_SHARE = 0.9
 # practice: those 6 moved between 8.4 V and 45.3 V from the same hours a day earlier, all past these limits.
 SAG_AND_SURGE_LIMIT_MULTIPLIER = 3
 
+# ----------------------------------------------------------------------------- the night check (meter voltage drift)
+# Before calling a home's voltage reading drifted, the diagnosis looks at the home's last night
+# (diagnosis/night_gap_check.py). On a cold evening, heavy use further down the cable lowers the voltage along it, so a
+# home's gap with its neighbours moves while its meter is fine. At night almost nobody uses power, the cable carries
+# little current, and that tilt disappears; a drifted meter's error stays. November 2019 (a practice month): H055,
+# meter fine, was 2.70 V off its usual gap in the evening but 0.25 V at night; H070, a real drift, was 6.03 V off in
+# the evening and 5.93 V at night.
+# The night hours: 01:00 to 05:00. A home's last night is its newest 5 of them (one whole night).
+NIGHT_HOURS = (1, 2, 3, 4, 5)
+# A home's gap was normal last night when it stayed within this percentile of the learning year's night hours'
+# distances from their usual gap, either way. 99: only 1 normal night hour in 100 strays further (2018: 1.10 V).
+# Chosen before looking at practice. 95 (2018: 0.78 V) was then compared on November: it kept 5 more false alarms
+# and named one real drift 10 hours sooner.
+NORMAL_NIGHT_VOLTAGE_GAP_PERCENTILE = 99
+
 # ----------------------------------------------------------------------------- input checks (plan step 1)
 # What the median reading must look like, to catch wrong units.
 HOME_VOLTAGE_MEDIAN_RANGE = (200.0, 260.0)  # volts on a 230 V network (kilovolts would be near 0.23)

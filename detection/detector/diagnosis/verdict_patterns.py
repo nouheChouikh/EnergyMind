@@ -1,8 +1,8 @@
 """What kind of problem a flagged row is: its two main reasons, matched to a pattern.
 
 What it does:
-  - verdicts_from_reasons: gives each flagged row a verdict, from its two main reasons (shap_reasons.py) and the
-    signs of its values.
+  - verdicts_from_reasons: gives each flagged row a verdict, from its two main reasons (shap_reasons.py), the signs
+    of its values and, for a meter drift, whether its home's gap was normal last night (night_gap_check.py).
   - is_alarm: says which verdicts raise an alarm (all of them, except a real change in use).
 
 Why it exists: the forest only says whether a row is strange. The diagnosis says what kind of strange, so that a real
@@ -11,22 +11,27 @@ a name a person can act on.
 
 The pattern table. It is read from top to bottom, and the first line that fits gives the verdict:
 
-  main reason              second reason            also needs        verdict                      alarm?
-  -----------------------  -----------------------  ----------------  ---------------------------  ------
-  unexplained energy       anything                 energy missing    under-reporting (*)          yes
-  anything                 unexplained energy       energy missing    under-reporting (*)          yes
-  transformer voltage      anything                                   real change in use           no
-  voltage gap              not consumption                            meter voltage drift          yes
-  consumption              not unexplained energy                     real change in use           no
-  not unexplained energy   consumption                                real change in use           no
-  anything else                                                       unknown: a person decides    yes
+  main reason              second reason            also needs           verdict                      alarm?
+  -----------------------  -----------------------  -------------------  ---------------------------  ------
+  unexplained energy       anything                 energy missing       under-reporting (*)          yes
+  anything                 unexplained energy       energy missing       under-reporting (*)          yes
+  transformer voltage      anything                                      real change in use           no
+  voltage gap              not consumption          gap off last night   meter voltage drift          yes
+  voltage gap              not consumption                               real change in use (**)      no
+  consumption              not unexplained energy                        real change in use           no
+  not unexplained energy   consumption                                   real change in use           no
+  anything else                                                          unknown: a person decides    yes
 
   "unexplained energy" is the phase's unexplained energy; "energy missing" means it is above 0 (the transformer sent
   more than the homes recorded, after the expected losses).
   (*) theft suspected: home_naming.py then looks for the home whose drop matches the missing energy. If no home
   matches, the verdict becomes energy missing, unattributed.
+  (**) the home's gap was normal last night, or there was no night value to check (night_gap_check.py).
 
 Choices:
+  - A meter drift needs the night too. On cold evenings, heavy use further down the cable lowers the voltage along
+    it, so a home's gap moves while its meter is fine: in November 2019, 73 meter drift alarms were false that way. At
+    night that tilt disappears and a drifted meter's error stays, so the gap must have been off last night as well.
   - The transformer's voltage as main reason is a real change in use. A big move (a real sag or surge) goes past the
     sag and surge rule's limits (sag_and_surge_rules.py), which raises that alarm itself. A small move comes from the
     street's own use: when the whole street uses more, the transformer's voltage dips a little. In November 2019 the
@@ -51,11 +56,13 @@ import pandas as pd  # tables
 from detector import settings  # the verdict names
 
 
-def verdicts_from_reasons(flagged_rows, reasons):
+def verdicts_from_reasons(flagged_rows, reasons, is_home_voltage_gap_normal_last_night):
     """Each flagged row's verdict, from the pattern table at the top of this file, read from top to bottom.
 
     flagged_rows: forest-table rows that scored below T (they hold the five features).
     reasons: the same rows' two main reasons, as two_main_reasons (shap_reasons.py) returns them.
+    is_home_voltage_gap_normal_last_night: the same rows' yes/no, as night_gap_check.py returns it (only the meter
+      drift line reads it).
     Returns one verdict name per flagged row, with flagged_rows' row labels.
     """
     verdicts = []
@@ -72,8 +79,13 @@ def verdicts_from_reasons(flagged_rows, reasons):
             # surge, is the sag and surge rule's job: sag_and_surge_rules.py).
             verdict = settings.VERDICT_REAL_CHANGE
         elif main_reason == "voltage_gap_with_neighbours_vs_usual" and "consumption_vs_usual" not in two_reasons:
-            # The home's voltage is off while its use isn't: its meter's voltage reading drifted.
-            verdict = settings.VERDICT_METER_VOLTAGE_DRIFT
+            if is_home_voltage_gap_normal_last_night[row_label]:
+                # Its gap was normal last night (or there was no night value to check): the street's own use moved
+                # its gap this evening, a real change in use.
+                verdict = settings.VERDICT_REAL_CHANGE
+            else:
+                # Its gap was off last night too, while its use isn't off: its meter's voltage reading drifted.
+                verdict = settings.VERDICT_METER_VOLTAGE_DRIFT
         elif "consumption_vs_usual" in two_reasons and "phase_unexplained_energy" not in two_reasons:
             # The home's use changed, and every kWh is accounted for: a real change in use.
             verdict = settings.VERDICT_REAL_CHANGE

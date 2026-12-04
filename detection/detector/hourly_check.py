@@ -17,7 +17,8 @@ check_hour, in order:
   2. each home's voltage gap, then the usuals and the five features (as in learning)
   2b. sags and surges, now that the transformer's usual is known    (rules/sag_and_surge_rules.py)
   3. the forest scores the rows it can score; below T is flagged
-  4. each flagged row's two main reasons (SHAP) and its verdict     (diagnosis/)
+  4. each flagged row's two main reasons (SHAP), the night check    (diagnosis/)
+     (was its home's voltage gap normal last night?), and its verdict
   5. one diagnosis per problem
   6. missing energy: the suspected homes, or "energy missing, unattributed" if nobody matches
   7. whether each diagnosis raises an alarm, and its two scores     (how unusual, the confidence)
@@ -45,6 +46,7 @@ from detector.data_formats import (  # the tables' columns
     PHASES_MEMORY_COLUMNS,
     PHASES_TABLE_COLUMNS,
 )
+from detector.diagnosis import night_gap_check  # the night check, called as night_gap_check.<function>(...)
 from detector.diagnosis.home_naming import suspected_homes  # the 24-hour match
 from detector.diagnosis.shap_reasons import pushes_toward_strange, two_main_reasons  # the reasons
 from detector.diagnosis.verdict_patterns import is_alarm, verdicts_from_reasons  # the verdicts
@@ -128,9 +130,20 @@ def check_hour(new_hour_homes, new_hour_phases, homes_memory, phases_memory, las
     flagged_scores = scores[scores < trained_model.threshold]
     flagged_rows = forest_table.loc[flagged_scores.index]  # the flagged rows, by their row labels
 
-    # 4. Each flagged row's two main reasons (SHAP) and its verdict (the pattern table).
+    # 4. Each flagged row's two main reasons (SHAP), whether its home's voltage gap was normal last night (the meter
+    #    drift line of the pattern table needs it), and its verdict (the pattern table).
+    #    The night check gets last_usuals (the table before step 2), not updated_last_usuals. Step 2 wrote this hour's
+    #    usuals into updated_last_usuals, over the old ones for the same hour of day. Example, at Wednesday 03:00: the
+    #    night check needs the usual Tuesday 03:00 was compared with, and updated_last_usuals has already replaced it
+    #    with Wednesday 03:00's.
     reasons = two_main_reasons(pushes_toward_strange(explainer, flagged_rows))
-    verdict_of_each_flagged_row = verdicts_from_reasons(flagged_rows, reasons)
+    normal_voltage_gap_with_neighbours_at_night_v = night_gap_check.normal_voltage_gap_with_neighbours_at_night(
+        trained_model.training_rows_with_scores
+    )
+    is_home_voltage_gap_normal_last_night = night_gap_check.is_home_voltage_gap_normal_last_night(
+        flagged_rows, homes_memory, last_usuals, normal_voltage_gap_with_neighbours_at_night_v
+    )
+    verdict_of_each_flagged_row = verdicts_from_reasons(flagged_rows, reasons, is_home_voltage_gap_normal_last_night)
 
     # 5. One diagnosis per problem: one row per flagged home, but one row per phase for a verdict about a phase.
     diagnoses = one_diagnosis_per_problem(
