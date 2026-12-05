@@ -20,8 +20,9 @@ check_hour, in order:
   4. each flagged row's two main reasons (SHAP), the night check    (diagnosis/)
      (was its home's voltage gap normal last night?), and its verdict
   5. one diagnosis per problem
-  6. missing energy: the suspected homes, or "energy missing, unattributed" if nobody matches
-  7. whether each diagnosis raises an alarm, and its two scores     (how unusual, the confidence)
+  6. missing energy: the suspected homes, or none if no home's drop matches
+  7. whether each diagnosis raises an alarm, how unusual it is, and its two confidences (the verdict's, and the
+     suspected homes')
   8. each row's trust state, by the live rule                       (trust.py)
 
 Choices:
@@ -53,7 +54,7 @@ from detector.diagnosis.verdict_patterns import is_alarm, verdicts_from_reasons 
 from detector.features.forest_table import build_forest_table  # the usuals and the five features
 from detector.features.voltage_gap_with_neighbours import voltage_gap_with_neighbours  # each home's gap
 from detector.forest.forest_scoring import percent_of_normal_rows_less_strange, score_rows  # scores, how unusual
-from detector.incidents.confidence import confidence_of  # each verdict's confidence
+from detector.incidents.confidence import confidence_of  # each claim's confidence (the verdict's, the suspected homes')
 from detector.rules import sag_and_surge_rules  # the sag and surge rule, called as sag_and_surge_rules.<function>(...)
 from detector.rules.findings import find_rule_findings  # every rule on one hour, in order
 
@@ -151,7 +152,8 @@ def check_hour(new_hour_homes, new_hour_phases, homes_memory, phases_memory, las
     )
 
     # 6. Missing energy: look for the suspected homes over the newest 24 hours (the memory's rows plus the new hour's).
-    #    If nobody matches, the verdict becomes "energy missing, unattributed".
+    #    If nobody matches, the suspected homes stay empty. The verdict stays under_reporting either way: energy is
+    #    missing on the phase whether or not a home's drop matches it.
     is_missing_energy = diagnoses["verdict"] == settings.VERDICT_UNDER_REPORTING
     if is_missing_energy.any():
         homes_rows = pd.concat([homes_memory[HOMES_TABLE_COLUMNS], new_hour_homes[HOMES_TABLE_COLUMNS]])
@@ -162,16 +164,21 @@ def check_hour(new_hour_homes, new_hour_phases, homes_memory, phases_memory, las
             )
             if suspects:
                 diagnoses.loc[row_label, "suspected_homes"] = ";".join(suspects)  # e.g. "H07;H12", closest first
-            else:
-                diagnoses.loc[row_label, "verdict"] = settings.VERDICT_ENERGY_MISSING_UNATTRIBUTED
 
-    # 7. Whether each diagnosis raises an alarm, and its two scores: how unusual (against the training rows' scores)
-    #    and the confidence (from practice's table; empty until practice has filled it).
+    # 7. Whether each diagnosis raises an alarm, how unusual it is (against the training rows' scores), and its two
+    #    confidences, looked up in practice's confidence table (empty until practice has filled it):
+    #      verdict_confidence           how often its verdict was right in practice
+    #      suspected_homes_confidence   only for an alarm with suspected homes: how often the thief was among them
     diagnoses["is_alarm"] = is_alarm(diagnoses["verdict"])
     diagnoses["percent_of_normal_rows_less_strange"] = percent_of_normal_rows_less_strange(
         diagnoses["score"], trained_model.training_rows_with_scores["score"]
     )
-    diagnoses["confidence"] = confidence_of(diagnoses["verdict"], trained_model.confidence_table)
+    diagnoses["verdict_confidence"] = confidence_of(diagnoses["verdict"], trained_model.confidence_table)
+    # Each alarm's claim about its suspected homes: "suspected_homes" if it has some, nothing (None) if not. The table
+    # has no row for None, so an alarm with no suspected homes gets no second confidence.
+    has_suspected_homes = diagnoses["suspected_homes"].notna()  # notna: "is it filled in?"
+    suspected_homes_claims = has_suspected_homes.map({True: settings.CLAIM_SUSPECTED_HOMES, False: None})
+    diagnoses["suspected_homes_confidence"] = confidence_of(suspected_homes_claims, trained_model.confidence_table)
 
     # 8. Each row's trust state, by the live rule. Each home row's verdict: its flagged row's verdict, or empty
     #    (reindex: one value per home row, empty for the rows that weren't flagged).

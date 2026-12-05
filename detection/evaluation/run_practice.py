@@ -10,8 +10,8 @@ What it does (about 30 minutes):
      final-test months are replayed too, but their alarms are dropped unread at step 4;
   4. keeps the practice months' alarms, and matches them with the practice problems of the answer key;
   5. writes the report and its two tables into detection/outputs/practice_results/;
-  6. counts how often each forest verdict was right, and saves that confidence table into the saved model, where the
-     final test and the operator app will read it.
+  6. counts how often each claim of the forest's alarms was right (each verdict, and the suspected homes), and saves
+     that confidence table into the saved model, where the final test and the operator app will read it.
 
 Used to judge the system, and to try one improvement at a time if the results are bad.
 """
@@ -19,7 +19,7 @@ Used to judge the system, and to try one improvement at a time if the results ar
 import time  # time.time(): the clock, in seconds, to measure how long practice takes
 
 from detector import load_model  # the trained model, read back from its folder
-from detector.incidents.confidence import confidence_table_from_alarms  # how often each verdict was right
+from detector.incidents.confidence import confidence_table_from_alarms  # how often each claim was right
 from detector.preparation.tables import build_homes_table, build_phases_table  # the two tables the hourly check reads
 from detector.trained_model import save_confidence_table  # writes the confidence table into the saved model
 from shared import paths  # where the saved model and the results go
@@ -64,9 +64,12 @@ def main():
                                trained_model.threshold)
     print(f"Report: {report_file}")
 
-    # 6. The confidence table, from the forest's alarms only: the rules' findings carry no confidence.
+    # 6. The confidence table, from the forest's alarms only: the rules' findings carry no confidence. One row per
+    #    claim: each verdict (judged by is_alarm_verdict_right), and the suspected homes (is_thief_among_suspects).
     forest_alarms = alarms_with_results[alarms_with_results["found_by"] == FOUND_BY_FOREST]
-    confidence_table = confidence_table_from_alarms(forest_alarms["verdict"], forest_alarms["is_alarm_verdict_right"])
+    confidence_table = confidence_table_from_alarms(
+        forest_alarms["verdict"], forest_alarms["is_alarm_verdict_right"], forest_alarms["is_thief_among_suspects"]
+    )
     save_confidence_table(confidence_table, paths.SAVED_MODEL_FOLDER)
     print("Confidence table, saved into the saved model:")
     print(confidence_table.to_string(index=False))  # to_string(index=False): the table, without row numbers

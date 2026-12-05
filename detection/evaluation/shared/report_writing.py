@@ -30,14 +30,20 @@ GLOSSARY = """WORDS USED IN THIS REPORT
   found_by                 who raised the alarm: the rules (fixed checks) or the forest (the machine learning).
   noticed                  at least one alarm fell on the problem: its hour is inside the problem's hours and its
                            place fits (the problem's home or phase), whatever the alarm said.
-  named right              one of the problem's alarms gave the expected verdict (for a theft: under_reporting, with
-                           the thief among the suspected homes). A real change in use (a holiday absence, a new air
-                           conditioner) is named right when NO alarm fell on it; a held-out problem when any did.
+  named right              one of the problem's alarms gave the expected verdict (for a theft: under_reporting,
+                           whoever it suspects). A real change in use (a holiday absence, a new air conditioner) is
+                           named right when NO alarm fell on it; a held-out problem when any did.
+  suspected homes          for an under_reporting alarm: the homes whose drop below their usual matches the energy
+                           missing on the phase, closest first; empty when no home's drop matches.
+  thief found              for a theft: at least one alarm on it had the thief among its suspected homes. A theft no
+                           alarm fell on counts as not found.
   false alarm              an alarm that fell on no fault (an alarm on a real change in use is false). Generous on
                            purpose: an alarm about a phase falls on every home problem of that phase, whatever it
                            says.
-  verdict right            the alarm's verdict is right on a problem it fell on (energy_missing_unattributed is right
-                           on a theft). Each verdict's share of right alarms becomes its confidence.
+  verdict right            the alarm's verdict is right on a problem it fell on (on a theft, under_reporting is right
+                           whoever it suspects). Each verdict's share of right alarms becomes its confidence.
+  thief among suspects     for an alarm with suspected homes: the thief is one of them (no when there was no theft
+                           under the alarm). How often that holds becomes the suspected homes' confidence.
   hours until first alarm  from the problem's first hour to its first alarm.
 """
 
@@ -61,7 +67,9 @@ def write_report(results_folder, run_name, months_judged, problems_with_results,
 
     # 2. The numbers.
     results_per_problem_type = measures.results_per_problem_type(problems_with_results)
+    thieves_found_per_theft_level = measures.thieves_found_per_theft_level(problems_with_results)
     results_per_alarm_verdict = measures.results_per_alarm_verdict(alarms_with_results)
+    results_of_alarms_with_suspected_homes = measures.results_of_alarms_with_suspected_homes(alarms_with_results)
     false_alarms_per_day = measures.false_alarms_per_day(alarms_with_results, number_of_days)
     number_of_false_alarms = int(alarms_with_results["is_alarm_false"].sum())  # each yes counts 1
 
@@ -93,11 +101,17 @@ def write_report(results_folder, run_name, months_judged, problems_with_results,
         "1. THE PROBLEMS, PER TYPE AND LEVEL",
         results_per_problem_type.to_string(index=False),
         "",
+        "  the thefts, per level: in how many was the thief found (among the suspected homes of an alarm on it)?",
+        thieves_found_per_theft_level.to_string(index=False),
+        "",
         "2. THE ALARMS, PER VERDICT AND WHO FOUND THEM",
         results_per_alarm_verdict.to_string(index=False),
         f"  days judged: {number_of_days}",
         f"  false alarms: {number_of_false_alarms:,} of {len(alarms_with_results):,} alarms, "
         f"so {false_alarms_per_day:.1f} a day on this street",
+        f"  alarms with suspected homes: {results_of_alarms_with_suspected_homes['number_of_alarms']:,}; "
+        f"the thief among them: {results_of_alarms_with_suspected_homes['number_thief_among_suspects']:,}; "
+        f"only innocent homes: {results_of_alarms_with_suspected_homes['number_only_innocent_homes']:,}",
         "",
         "3. EVERY PROBLEM",
         every_problem.to_string(index=False),

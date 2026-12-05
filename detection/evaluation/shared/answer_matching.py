@@ -7,7 +7,7 @@ What it does:
     alarm.
 
 Why it exists: every number of the practice and final-test reports comes from here, and so does the confidence table
-(each alarm's is_alarm_verdict_right is its yes or no).
+(each alarm's is_alarm_verdict_right is its verdict's yes or no, and is_thief_among_suspects its suspected homes').
 
 Where the tables are declared: every column of evaluation's own tables (the problems, the alarms, and the columns the
 matching adds to them) is in the section THE TABLES below, in one place. The detector's tables are declared in
@@ -17,8 +17,9 @@ How match_alarms_with_problems works (each result column is computed by the func
 
   for each PROBLEM:                                       for each ALARM:
      find_alarms_on_problem                                  find_problems_under_alarm
-     ├─ is_problem_noticed        at least one?              ├─ is_alarm_false          none of them is a fault?
-     ├─ is_problem_named_right    one names it right?        └─ is_alarm_verdict_right  its verdict right on one?
+     ├─ is_problem_noticed        at least one?              ├─ is_alarm_false           none of them is a fault?
+     ├─ is_problem_named_right    one names it right?        ├─ is_alarm_verdict_right   its verdict right on one?
+     ├─ is_thief_found            one suspects the thief?    └─ is_thief_among_suspects  the thief among its suspects?
      ├─ hours_until_first_alarm   first alarm - first hour
      └─ verdicts_given_by_alarms  each verdict given, once
 
@@ -27,20 +28,20 @@ The rules, one small function each:
       a home problem (theft, stuck meter...)  -> that home, or an alarm about its phase (scope phase or transformer)
       a phase problem (sag, phase outage...)  -> that phase, or any home on it
       a street problem                        -> anything
-  does_alarm_name_problem_right: its verdict is the problem's expected verdict; for a theft (under_reporting), its
-      suspected_homes must also name the thief.
-  is_alarm_verdict_right_on_problem: it names the problem right; on a theft, energy_missing_unattributed is right too
-      (energy is missing on the phase: true).
+  does_alarm_name_problem_right: its verdict is the problem's expected verdict. For a theft that's under_reporting
+      ("energy is missing on the phase"), whoever it suspects.
+  does_name_one_of: its suspected homes include one of these homes (for a theft: its thief).
   is_problem_named_right: one of its alarms names it right. Two exceptions: a real change in use (normal_real_change:
       a holiday absence, a new air conditioner) is named right when no alarm falls on it, and a held-out problem
       (ANY_ALERT_VERDICT) when any alarm does.
 
-Example: a theft at H073 (phase B), from 10 March 14:00 to 12 March 08:00.
-  10 March 20:00, phase B, energy_missing_unattributed     -> falls on it; verdict right
-  11 March 03:00, phase B, under_reporting, suspects H073  -> falls on it; verdict right; names the theft right
-  13 March 10:00, H073                                     -> after its last hour: a false alarm
-  11 March 03:00, H021 on phase A                          -> the wrong place: a false alarm
-  The theft: noticed, named right, first alarm after 6 hours.
+Example: a theft at H073 (phase B), from 10 March 14:00 to 12 March 08:00, and four alarms.
+  alarm                                                         false?  verdict right?  thief among suspects?
+  10 March 20:00, phase B, under_reporting, no suspected homes  no      yes             empty (it suspects nobody)
+  11 March 03:00, phase B, under_reporting, suspects H073;H021  no      yes             yes
+  13 March 10:00, H073, unknown (after the theft's last hour)   yes     no              empty
+  11 March 03:00, H021 on phase A, meter_voltage_drift          yes     no              empty
+  The theft: noticed, named right, thief found, first alarm after 6 hours.
 
 Choices:
   - Only evaluation reads the answer key: the detector never sees it. This file only receives its rows.
@@ -48,6 +49,12 @@ Choices:
   - Generous on purpose: an alarm about a phase falls on every home problem of that phase, whatever it says. A wrong
     voltage_sag_upstream on phase B during a theft on phase B is not counted false, but its verdict is counted not
     right, so the confidence table stays strict.
+  - An alarm with suspected homes makes two claims, judged apart: its verdict, "energy is missing on this phase"
+    (right on a theft, whoever it suspects), and "the thief is among these homes" (is_thief_among_suspects). A wrong
+    suspect never makes the verdict wrong, and a right verdict never hides a wrong suspect.
+  - An alarm can fall on more than one problem: two problems can happen at the same hour in the same place (a theft at
+    H073 and a meter drift at H008, both on phase B: an alarm about phase B falls on both). So every function that
+    judges an alarm looks through each problem under it.
 """
 
 import pandas as pd  # tables
@@ -84,7 +91,7 @@ ALARMS_COLUMNS = [
     "phase",            # its phase (empty for the street)
     "home_id",          # its home (empty unless its scope is home)
     "verdict",          # what it says, e.g. under_reporting
-    "suspected_homes",  # for under_reporting: the homes named, closest first, separated by ";" (else empty)
+    "suspected_homes",  # for under_reporting: the suspected homes, closest first, separated by ";" (empty if none)
 ]
 FOUND_BY_RULES = "rules"    # the rules (fixed checks) found it
 FOUND_BY_FOREST = "forest"  # the forest (the machine learning) found it
@@ -93,13 +100,16 @@ FOUND_BY_FOREST = "forest"  # the forest (the machine learning) found it
 PROBLEM_RESULT_COLUMNS = [
     "is_problem_noticed",        # at least one alarm fell on it, whatever it said
     "is_problem_named_right",    # one of its alarms gave the expected verdict (a real change in use: no alarm)
+    "is_thief_found",            # a theft: one of its alarms had the thief among its suspected homes (empty if
+                                 # it isn't a theft)
     "hours_until_first_alarm",   # from its first hour to its first alarm (empty if no alarm fell on it)
     "verdicts_given_by_alarms",  # the verdicts of the alarms on it, each once, a to z, separated by ";"
 ]
 # The columns it adds to each alarm; each is computed by the function of the same name.
 ALARM_RESULT_COLUMNS = [
-    "is_alarm_false",          # it fell on no fault
-    "is_alarm_verdict_right",  # its verdict is right on one of the problems it fell on
+    "is_alarm_false",           # it fell on no fault
+    "is_alarm_verdict_right",   # its verdict is right on one of the problems it fell on
+    "is_thief_among_suspects",  # the thief of a theft it fell on is among its suspected homes (empty if it has none)
 ]
 
 
@@ -156,6 +166,7 @@ def match_alarms_with_problems(alarms, problems):
         results_of_each_problem.append({
             "is_problem_noticed": is_problem_noticed(alarms_on_problem),
             "is_problem_named_right": is_problem_named_right(alarms_on_problem, problem),
+            "is_thief_found": is_thief_found(alarms_on_problem, problem),
             "hours_until_first_alarm": hours_until_first_alarm(alarms_on_problem, problem),
             "verdicts_given_by_alarms": verdicts_given_by_alarms(alarms_on_problem),
         })
@@ -167,6 +178,7 @@ def match_alarms_with_problems(alarms, problems):
         results_of_each_alarm.append({
             "is_alarm_false": is_alarm_false(problems_under_alarm),
             "is_alarm_verdict_right": is_alarm_verdict_right(alarm, problems_under_alarm),
+            "is_thief_among_suspects": is_thief_among_suspects(alarm, problems_under_alarm),
         })
 
     # 3. The results, as new columns of copies of the two tables.
@@ -227,6 +239,31 @@ def is_problem_named_right(alarms_on_problem, problem):
     return False
 
 
+def is_thief_found(alarms_on_problem, problem):
+    """Was the theft's thief among the suspected homes of at least one of the alarms on it?
+
+    Called by: match_alarms_with_problems, once per problem of the answer key.
+    Why: is_problem_named_right only says that energy was found missing (under_reporting fell on the theft). An alarm
+        can say that and still suspect only innocent homes. This answers the second question, apart: was the thief
+        itself ever suspected?
+    Takes:
+        alarms_on_problem: the alarms that fell on the problem (find_alarms_on_problem).
+        problem: one row of the answer key.
+    Returns: for a theft, True if one of the alarms had the thief among its suspected homes, False if none did (also
+        when no alarm suspected anybody). None (empty) for a problem that isn't a theft: it has no thief to find.
+    Where it goes: the problem's is_thief_found column, which the practice report counts for each theft level.
+
+    Example: the theft at H073, with two alarms on it: one suspecting nobody, one suspecting "H073;H021" -> True.
+    """
+    if problem["expected_verdict"] != settings.VERDICT_UNDER_REPORTING:
+        return None  # not a theft: no thief to find
+    thieves = problem["affected_homes"].split(";")  # "H073" -> ["H073"]
+    for alarm in alarms_on_problem:
+        if does_name_one_of(alarm["suspected_homes"], thieves):
+            return True
+    return False
+
+
 def hours_until_first_alarm(alarms_on_problem, problem):
     """Hours from the problem's first hour to the first alarm on it; empty (nan) if no alarm fell on it."""
     if len(alarms_on_problem) == 0:
@@ -240,7 +277,7 @@ def hours_until_first_alarm(alarms_on_problem, problem):
 
 def verdicts_given_by_alarms(alarms_on_problem):
     """The verdicts of the alarms on the problem, each once, a to z, separated by ";"
-    (e.g. "energy_missing_unattributed;under_reporting"); empty text if no alarm fell on it."""
+    (e.g. "meter_voltage_drift;under_reporting"); empty text if no alarm fell on it."""
     verdicts = []
     for alarm in alarms_on_problem:
         if alarm["verdict"] not in verdicts:  # each verdict once
@@ -258,9 +295,41 @@ def is_alarm_false(problems_under_alarm):
 
 
 def is_alarm_verdict_right(alarm, problems_under_alarm):
-    """Yes if the alarm's verdict is right on at least one of the problems it falls on."""
+    """Yes if the alarm's verdict is right on at least one of the problems it falls on. On a theft, under_reporting
+    is right whoever it suspects (its suspected homes are judged apart, by is_thief_among_suspects)."""
     for problem in problems_under_alarm:
-        if is_alarm_verdict_right_on_problem(alarm, problem):
+        if does_alarm_name_problem_right(alarm, problem):
+            return True
+    return False
+
+
+def is_thief_among_suspects(alarm, problems_under_alarm):
+    """Is the thief among the alarm's suspected homes?
+
+    Called by: match_alarms_with_problems, once per alarm.
+    Why: an alarm with suspected homes makes two claims: its verdict, "energy is missing on this phase" (judged by
+        is_alarm_verdict_right), and "the thief is among these homes". This judges the second one apart, so a wrong
+        suspect never makes the verdict wrong, and a right verdict never hides a wrong suspect.
+    Takes:
+        alarm: one alarm (a row of ALARMS_COLUMNS).
+        problems_under_alarm: the problems it fell on (find_problems_under_alarm): none, one, or more. More when two
+            problems happen at the same hour in the same place: a theft at H073 and a meter drift at H008, both on
+            phase B, and an alarm about phase B falls on both. So it looks through each one to find the theft.
+    Returns: None (empty) when the alarm has no suspected homes: it made no such claim. Otherwise True if one of the
+        problems under it is a theft whose thief is among its suspected homes, and False if not: only innocent homes
+        suspected, or no theft under the alarm at all (then there was no thief to suspect).
+    Where it goes: the alarm's is_thief_among_suspects column. Practice turns it into the confidence table's
+        suspected_homes row (incidents/confidence.py), and the practice report counts it.
+
+    Example: during the theft at H073, an alarm suspecting "H073;H021" -> True; one suspecting "H021" -> False; one
+        with no suspected homes -> None.
+    """
+    if not isinstance(alarm["suspected_homes"], str):  # empty (None or nan): no suspected homes, no claim to judge
+        return None
+    for problem in problems_under_alarm:  # each problem under the alarm: more than one if problems overlap (see Takes)
+        is_a_theft = problem["expected_verdict"] == settings.VERDICT_UNDER_REPORTING
+        thieves = problem["affected_homes"].split(";")  # "H073" -> ["H073"]
+        if is_a_theft and does_name_one_of(alarm["suspected_homes"], thieves):
             return True
     return False
 
@@ -294,24 +363,10 @@ def phases_of_problem(problem):
 
 
 def does_alarm_name_problem_right(alarm, problem):
-    """Yes if the alarm's verdict is the problem's expected verdict; for a theft (under_reporting), its
-    suspected_homes must also name the thief."""
-    if alarm["verdict"] != problem["expected_verdict"]:
-        return False
-    if problem["expected_verdict"] == settings.VERDICT_UNDER_REPORTING:
-        thieves = problem["affected_homes"].split(";")
-        return does_name_one_of(alarm["suspected_homes"], thieves)
-    return True
-
-
-def is_alarm_verdict_right_on_problem(alarm, problem):
-    """Yes if the alarm's verdict is right on this problem: it names the problem right, or, on a theft, it says
-    energy_missing_unattributed (true: energy is missing on the phase)."""
-    if does_alarm_name_problem_right(alarm, problem):
-        return True
-    is_a_theft = problem["expected_verdict"] == settings.VERDICT_UNDER_REPORTING
-    says_energy_missing = alarm["verdict"] == settings.VERDICT_ENERGY_MISSING_UNATTRIBUTED
-    return is_a_theft and says_energy_missing
+    """Yes if the alarm's verdict is the problem's expected verdict. For a theft that's under_reporting ("energy is
+    missing on the phase"), whoever it suspects: the suspected homes are judged apart (is_thief_among_suspects,
+    is_thief_found)."""
+    return alarm["verdict"] == problem["expected_verdict"]
 
 
 def does_name_one_of(suspected_homes, homes):

@@ -131,11 +131,11 @@ Every rule judges the **new hour** only, from the new hour's readings plus the m
 |---|---|---|
 | `transformer_voltage_vs_usual` | most homes on the phase flagged in the same hour | `voltage_sag_upstream` / `voltage_surge_upstream` |
 | `voltage_gap_with_neighbours_vs_usual` | only this home | `meter_voltage_drift` |
-| `phase_unexplained_energy`, energy **missing** | compare the energy missing over the last 24 h with each home's drop below its usual over the same hours | `under_reporting` (home named, or candidates listed), or `energy_missing_unattributed` if no home's drop matches it |
+| `phase_unexplained_energy`, energy **missing** | compare the energy missing over the last 24 h with each home's drop below its usual over the same hours | `under_reporting` (energy missing on the phase), with its suspected homes: the homes whose drop matches it, or none |
 | `consumption_vs_usual` | `phase_unexplained_energy` barely contributed | `normal_real_change`: logged, **no alert** |
 | anything else | | `unknown`: a person decides |
 
-**Naming the home:** a home is named only if the match is decent: its 24-hour drop is about the same as the energy missing over the same hours (how close is a setting, tuned in practice). If several homes match, they're all listed, closest match first. If none matches, nobody is named: `energy_missing_unattributed`, and a person decides. Why: a thief can hide a brand-new appliance behind a bypass, so their recorded use doesn't drop and the missing energy matches nobody; naming the closest home anyway would accuse an innocent one. Even a decent match makes a home a suspect, never proof.
+**Naming the home:** a home is named only if the match is decent: its 24-hour drop is about the same as the energy missing over the same hours (how close is a setting, tuned in practice). If several homes match, they're all listed, closest match first. If none matches, nobody is named: the verdict stays `under_reporting` (energy is missing on the phase either way), with no suspected homes, and a person decides. Why: a thief can hide a brand-new appliance behind a bypass, so their recorded use doesn't drop and the missing energy matches nobody; naming the closest home anyway would accuse an innocent one. Even a decent match makes a home a suspect, never proof.
 
 There's **no pattern for energy appearing** (meters reporting more than the transformer delivered), so the held-out over-reporting can only show up as `unknown`. That's what keeps the test fair.
 
@@ -150,11 +150,13 @@ There's **no pattern for energy appearing** (meters reporting more than the tran
 
 **Two separate scores:**
 - **Unusualness:** "more unusual than 99.97% of normal hours" (the row's score compared with all 2018 scores).
-- **Confidence:** how often this verdict type was right in practice, computed as (right + 1) ÷ (total + 2) and shown with the count. "Unknown" has no confidence.
+- **Confidence:** how often each claim was right in practice, computed as (right + 1) ÷ (total + 2) and shown with the count. A claim is the verdict ("energy is missing on phase B") or the suspected homes ("the thief is among H073 and H021"). An alarm with suspected homes gets both confidences, judged apart: a wrong suspect never lowers the verdict's, and a right verdict never hides a wrong suspect. "Unknown" has no confidence.
 
-**The card** (illustrative numbers):
+**The card** (the two confidences are practice's real ones; the other numbers are illustrative):
 
-> **Under-reporting suspected at H073** · confidence 83% (9 practice cases) · more unusual than 99.97% of normal hours
+> **Energy missing on phase B** · confidence 82% (252 practice alarms) · more unusual than 99.97% of normal hours
+>
+> **Suspected homes: H073** · confidence 72% (97 practice alarms with suspected homes)
 >
 > **Why flagged:** phase B is missing 1.9% of its energy; H073 is using 75% less than usual.
 >
@@ -175,7 +177,7 @@ There's **no pattern for energy appearing** (meters reporting more than the tran
 |---|---|
 | confirmed fault | those hours stay untrusted |
 | rejected as normal | those hours become trusted, and their rows are added to the forest's training data at the next retraining, so it stops flagging that pattern |
-| all decisions | update the confidence of each verdict type |
+| all decisions | update the confidence of each claim (the verdict, and the suspected homes) |
 | the same "unknown" confirmed several times | becomes a new pattern in the diagnosis |
 
 ## Step 9. The hourly loop
@@ -208,7 +210,7 @@ Every hour, the operator app sends the new hour's readings plus a memory: the pa
 - grid events confused with house problems;
 - hours until the first alert;
 - held-out problems caught as "unknown" on the right meter;
-- whether each verdict type's confidence (from practice) holds up: compared with how often that verdict was right in the final test. The final test never changes the confidence.
+- whether each claim's confidence (from practice) holds up: compared with how often that claim (a verdict, or the suspected homes) was right in the final test. The final test never changes the confidence.
 
 **To show the forest earns its place:** compare it with plain thresholds on the same five features (one limit per feature, tuned on practice).
 
@@ -226,7 +228,7 @@ Every hour, the operator app sends the new hour's readings plus a memory: the pa
 | incident ID, home(s), phase, start, end | what happened, and where |
 | the five feature values for every hour of the incident, **as computed at the time** | the model's inputs. Recomputing them later would give different values, because the usual and the trust flags change |
 | forest score and SHAP reasons | the evidence the system saw |
-| system verdict and confidence | to compare the system with the outcome |
+| system verdict, suspected homes, and their two confidences | to compare the system with the outcome |
 | operator label, **chosen from a fixed list** (the verdict names, plus `normal` and `other`) | a clean target. Free text can't be trained on |
 | operator reason (free text, stored separately) | context for people |
 | field inspection result, when one happens | stronger evidence than an operator's judgement |

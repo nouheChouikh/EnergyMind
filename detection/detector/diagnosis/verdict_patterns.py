@@ -24,8 +24,8 @@ The pattern table. It is read from top to bottom, and the first line that fits g
 
   "unexplained energy" is the phase's unexplained energy; "energy missing" means it is above 0 (the transformer sent
   more than the homes recorded, after the expected losses).
-  (*) theft suspected: home_naming.py then looks for the home whose drop matches the missing energy. If no home
-  matches, the verdict becomes energy missing, unattributed.
+  (*) energy is missing on the phase. home_naming.py then looks for the homes whose drop matches it: the suspected
+  homes. If none matches, the verdict stays under-reporting, with no suspected homes.
   (**) the home's gap was normal last night, or there was no night value to check (night_gap_check.py).
 
 Choices:

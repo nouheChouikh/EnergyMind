@@ -19,7 +19,8 @@ How it works, in six steps, with one example (a thief hides 0.4 kWh an hour for 
   4. add up each home's drop, hour by hour: its usual - what it recorded (example: the thief 4.0; honest homes their
      own ups and downs, such as 0.8 or -0.5);
   5. keep the homes whose drop is within 30% of the missing energy (example: from 2.8 to 5.2 kWh);
-  6. list them, closest first. If none is kept, nobody is named: the verdict becomes energy missing, unattributed.
+  6. list them, closest first. If none is kept, nobody is named: the suspected homes stay empty, and the verdict
+     stays under_reporting (energy is missing on the phase either way).
 
 Choices:
   - It never needs to know when the theft started: both totals cover the same 24 hours, so whatever part of the

@@ -213,8 +213,9 @@ def test_check_hour_when_a_rule_catches_a_home():
 def test_check_hour_on_a_theft():
     """H3's meter records 0.1 kWh (and the matching current) while H3 really uses its usual 0.5756 kWh: energy goes
     missing on phase B. H3 has two strange values (much less use, energy missing on its phase), so it's flagged: one
-    diagnosis for phase B, energy missing, no home named (one hour a day: never a full 24 hours), an alarm. H3 is
-    untrusted. H4's only strange value is its phase's missing energy, so whether it's flagged is left open."""
+    diagnosis for phase B, under_reporting (energy missing) with no suspected homes (one hour a day: never a full 24
+    hours), an alarm. H3 is untrusted. H4's only strange value is its phase's missing energy, so whether it's flagged
+    is left open."""
     # Run: H3's meter records much less than H3 uses; the transformer still sends its 1.2 kWh on phase B.
     result = run_check_hour(home_changes={"H3": {"kwh": 0.1, "current_a": 0.46}})
 
@@ -224,7 +225,13 @@ def test_check_hour_on_a_theft():
     diagnosis = result.diagnoses.iloc[0]  # iloc[0]: the first (and only) row
     assert diagnosis["scope"] == settings.SCOPE_PHASE
     assert diagnosis["phase"] == "B"
-    assert diagnosis["verdict"] == settings.VERDICT_ENERGY_MISSING_UNATTRIBUTED
+    # Energy is missing on phase B, and no home's drop matches it (never a full 24 hours here): under_reporting, with
+    # no suspected homes, so no suspected homes' confidence either.
+    assert diagnosis["verdict"] == settings.VERDICT_UNDER_REPORTING
+    assert pd.isna(diagnosis["suspected_homes"])
+    assert pd.isna(diagnosis["suspected_homes_confidence"])
+    # The test model never went through practice: its confidence table is empty, so the verdict's confidence is too.
+    assert pd.isna(diagnosis["verdict_confidence"])
     assert diagnosis["is_alarm"]
     # H3 untrusted; the homes of phases A and C trusted (H4, on phase B, is left open).
     trust = trust_of_each_home(result)

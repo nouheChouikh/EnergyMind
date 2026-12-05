@@ -149,13 +149,15 @@ VERDICT_VOLTAGE_SAG = "voltage_sag_upstream"  # the transformer's voltage droppe
 VERDICT_VOLTAGE_SURGE = "voltage_surge_upstream"  # the transformer's voltage rose
 # Given by the diagnosis (a flagged row's two main reasons, matched to a pattern). Where the dataset has the same
 # kind of problem, the same name as its expected verdict.
-VERDICT_UNDER_REPORTING = "under_reporting"  # energy missing on the phase, and a home's drop matches it: theft suspected
-VERDICT_ENERGY_MISSING_UNATTRIBUTED = "energy_missing_unattributed"  # energy missing, but no home's drop matches it
+VERDICT_UNDER_REPORTING = "under_reporting"  # energy missing on the phase (with its suspected homes, if any match)
 VERDICT_METER_VOLTAGE_DRIFT = "meter_voltage_drift"  # one home's voltage reading is off, while its use is normal
 # A real change in use: the home's use changed with every kWh accounted for, or the street's own use moved the
 # transformer's voltage a little. Logged, no alarm.
 VERDICT_REAL_CHANGE = "normal_real_change"
 VERDICT_UNKNOWN = "unknown"  # no pattern fits: a person decides
+# The claim an alarm with suspected homes makes: "the thief is among these homes". It isn't a verdict, so the
+# confidence table gives it a row of its own, apart from under_reporting's (incidents/confidence.py).
+CLAIM_SUSPECTED_HOMES = "suspected_homes"
 
 # ----------------------------------------------------------------------------- scopes
 # Where a finding sits.

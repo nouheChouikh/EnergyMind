@@ -58,7 +58,7 @@ class TrainedModel:
     settings_used: dict  # every value of settings.py at learning, as current_settings returns it
     library_versions: dict  # the versions of Python and the libraries at learning, as current_library_versions does
     # Filled by practice (empty after learning):
-    confidence_table: pd.DataFrame  # how often each kind of verdict was right in practice (incidents/confidence.py)
+    confidence_table: pd.DataFrame  # how often each claim was right in practice (incidents/confidence.py)
 
 
 def current_settings():

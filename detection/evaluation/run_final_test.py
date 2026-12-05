@@ -15,5 +15,5 @@ detection/outputs/final_test_results/ already exists. Writes detection/outputs/f
 # 5. keep only the final-test months and match their incidents with the answer key (shared/answer_matching.py)
 # 6. compute the measures (shared/measures.py), held-out problems included, run the threshold baseline
 #    the same way (shared/threshold_baseline.py), and write the report (shared/report_writing.py)
-# 7. check that each verdict type's confidence (from practice) holds up: compare it with how often
-#    that verdict was right here
+# 7. check that each claim's confidence (from practice) holds up: compare it with how often that claim
+#    (a verdict, or the suspected homes) was right here

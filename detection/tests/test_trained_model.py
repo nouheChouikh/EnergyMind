@@ -95,9 +95,9 @@ def make_trained_model():
 
 
 def make_confidence_table():
-    """A small confidence table, as practice would fill it: two kinds of verdict."""
+    """A small confidence table, as practice would fill it: two claims, both verdicts."""
     return pd.DataFrame({
-        "verdict": ["under_reporting", "meter_voltage_drift"],
+        "claim": ["under_reporting", "meter_voltage_drift"],
         "number_of_alarms": [10, 4],
         "number_right": [8, 1],
         "confidence": [0.75, 2 / 6],  # (8 + 1) / (10 + 2) and (1 + 1) / (4 + 2)

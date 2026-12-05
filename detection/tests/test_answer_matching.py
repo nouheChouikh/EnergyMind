@@ -2,8 +2,9 @@
 
 What it does: checks, on small hand-made alarms and problems, the two functions practice and the final test use:
   - all_alarms: every rule finding, and every diagnosis that raises an alarm, in one table;
-  - match_alarms_with_problems: for each problem, is_problem_noticed, is_problem_named_right,
-    hours_until_first_alarm and verdicts_given_by_alarms; for each alarm, is_alarm_false and is_alarm_verdict_right.
+  - match_alarms_with_problems: for each problem, is_problem_noticed, is_problem_named_right, is_thief_found,
+    hours_until_first_alarm and verdicts_given_by_alarms; for each alarm, is_alarm_false, is_alarm_verdict_right and
+    is_thief_among_suspects.
 
 Why it exists: the matching decides every number in the practice and final-test reports. A wrong rule here would make
 the system look better or worse than it is.
@@ -13,10 +14,12 @@ The rules being tested:
     place fits: for a home problem, that home, or an alarm about its phase; for a phase problem, that phase or any home
     on it; for a street problem, anything.
   - A problem is noticed when at least one alarm falls on it, whatever it said. It is named right when one of those
-    alarms has the expected verdict (for a theft: under_reporting, with the thief in suspected_homes). A real change in
-    use is named right when nothing falls on it, and a held-out problem when anything does.
+    alarms has the expected verdict (for a theft: under_reporting, whoever it suspects). A real change in use is named
+    right when nothing falls on it, and a held-out problem when anything does. A theft's thief is found when one of
+    its alarms has the thief among its suspected homes; a problem that isn't a theft gets no answer (empty).
   - An alarm is false when it falls on no fault (an alarm on a real change in use is false). Its verdict is right when
-    it names a problem it falls on right; energy_missing_unattributed on a theft is right too.
+    it names a problem it falls on right. The thief is among its suspects when its suspected homes include the thief
+    of a theft it falls on; no suspected homes: no answer (empty); suspected homes but no theft under it: no.
 
 Choices:
   - evaluation/ isn't installed as a library like detector/, so this file adds evaluation/ to the folders Python
@@ -132,8 +135,8 @@ def test_match_on_the_theft_example():
     # Prepare: the theft, and four alarms.
     problems = make_problems([THEFT_AT_H073])
     alarms = make_alarms([
-        # 10 March 20:00, about phase B: energy_missing_unattributed (nobody named). Right phase, inside the hours.
-        make_alarm("2019-03-10 20:00", settings.SCOPE_PHASE, "B", None, settings.VERDICT_ENERGY_MISSING_UNATTRIBUTED),
+        # 10 March 20:00, about phase B: under_reporting, with no suspected homes. Right phase, inside the hours.
+        make_alarm("2019-03-10 20:00", settings.SCOPE_PHASE, "B", None, settings.VERDICT_UNDER_REPORTING),
         # 11 March 03:00, about phase B: under_reporting, suspecting H073 first. Right phase, inside the hours.
         make_alarm("2019-03-11 03:00", settings.SCOPE_PHASE, "B", None, settings.VERDICT_UNDER_REPORTING,
                    suspected_homes="H073;H021"),
@@ -146,16 +149,19 @@ def test_match_on_the_theft_example():
     # Run.
     problems_with_results, alarms_with_results = match_alarms_with_problems(alarms, problems)
 
-    # Check the theft: noticed, named right (under_reporting, suspecting H073), first alarm 6 hours after its first
-    # hour (14:00 to 20:00), and the two verdicts given by the alarms on it, in alphabetical order.
+    # Check the theft: noticed, named right (under_reporting fell on it), its thief found (the second alarm suspects
+    # H073), first alarm 6 hours after its first hour (14:00 to 20:00), and the one verdict the alarms on it gave.
     theft = problems_with_results.iloc[0]
     assert theft["is_problem_noticed"]
     assert theft["is_problem_named_right"]
+    assert list(problems_with_results["is_thief_found"]) == [True]
     assert theft["hours_until_first_alarm"] == 6
-    assert theft["verdicts_given_by_alarms"] == "energy_missing_unattributed;under_reporting"
-    # Check the alarms: the first two fall on the theft with a right verdict; the last two are false.
+    assert theft["verdicts_given_by_alarms"] == "under_reporting"
+    # Check the alarms: the first two fall on the theft with a right verdict; the last two are false. Only the second
+    # has suspected homes, and the thief is among them; the others have none, so they get no answer (empty).
     assert list(alarms_with_results["is_alarm_false"]) == [False, False, True, True]
     assert list(alarms_with_results["is_alarm_verdict_right"]) == [True, True, False, False]
+    assert list(alarms_with_results["is_thief_among_suspects"]) == [None, True, None, None]
 
 
 def test_match_alarm_at_the_last_hour_falls_on_the_problem():
@@ -179,8 +185,9 @@ def test_match_alarm_at_the_last_hour_falls_on_the_problem():
 
 
 def test_match_theft_named_with_the_wrong_home():
-    """under_reporting on the right phase, but suspecting another home: the theft is noticed, not named right, and the
-    alarm's verdict isn't right (an innocent home was accused)."""
+    """under_reporting on the right phase, but suspecting only another home. The verdict is right (energy really is
+    missing on the phase), so the theft is named right; but its thief isn't found, and the thief isn't among the
+    alarm's suspects (an innocent home was suspected)."""
     # Prepare: the theft at H073, and one alarm on phase B suspecting H021 only.
     problems = make_problems([THEFT_AT_H073])
     alarms = make_alarms([
@@ -191,11 +198,60 @@ def test_match_theft_named_with_the_wrong_home():
     # Run.
     problems_with_results, alarms_with_results = match_alarms_with_problems(alarms, problems)
 
-    # Check: noticed, not named right; the alarm isn't false (it fell on the theft), but its verdict isn't right.
+    # Check the theft: noticed and named right, but its thief not found.
     assert problems_with_results.iloc[0]["is_problem_noticed"]
-    assert not problems_with_results.iloc[0]["is_problem_named_right"]
+    assert problems_with_results.iloc[0]["is_problem_named_right"]
+    assert list(problems_with_results["is_thief_found"]) == [False]
+    # Check the alarm: not false (it fell on the theft), its verdict right, but the thief not among its suspects.
+    assert list(alarms_with_results["is_alarm_false"]) == [False]
+    assert list(alarms_with_results["is_alarm_verdict_right"]) == [True]
+    assert list(alarms_with_results["is_thief_among_suspects"]) == [False]
+
+
+def test_match_theft_with_no_suspected_homes():
+    """under_reporting on the right phase, with no suspected homes (no home's drop matched). The theft is named right,
+    but its thief isn't found; the alarm suspected nobody, so it gets no answer about suspects (empty)."""
+    # Prepare: the theft at H073, and one alarm on phase B with no suspected homes.
+    problems = make_problems([THEFT_AT_H073])
+    alarms = make_alarms([
+        make_alarm("2019-03-11 03:00", settings.SCOPE_PHASE, "B", None, settings.VERDICT_UNDER_REPORTING),
+    ])
+
+    # Run.
+    problems_with_results, alarms_with_results = match_alarms_with_problems(alarms, problems)
+
+    # Check the theft: named right; its thief not found (no, not empty: it is a theft, and nobody suspected the thief).
+    assert problems_with_results.iloc[0]["is_problem_named_right"]
+    assert list(problems_with_results["is_thief_found"]) == [False]
+    # Check the alarm: its verdict right; no suspected homes, so no answer about them (empty, not no).
+    assert list(alarms_with_results["is_alarm_verdict_right"]) == [True]
+    assert list(alarms_with_results["is_thief_among_suspects"]) == [None]
+
+
+def test_match_suspected_homes_on_a_problem_that_is_not_a_theft():
+    """under_reporting suspecting H003 during a sag on phase B, with no theft. The alarm isn't false (it fell on a
+    fault), but its verdict isn't right, and the thief isn't among its suspects (there was no thief). The sag isn't a
+    theft, so it gets no answer about a thief (empty)."""
+    # Prepare: the sag on phase B (H003 is one of its homes), and an alarm about phase B suspecting H003 during it.
+    problems = make_problems([
+        make_problem("voltage_sag", settings.SCOPE_PHASE, "B", "H003;H008;H015", "2019-03-20 18:00",
+                     "2019-03-20 20:00", settings.VERDICT_VOLTAGE_SAG),
+    ])
+    alarms = make_alarms([
+        make_alarm("2019-03-20 19:00", settings.SCOPE_PHASE, "B", None, settings.VERDICT_UNDER_REPORTING,
+                   suspected_homes="H003"),
+    ])
+
+    # Run.
+    problems_with_results, alarms_with_results = match_alarms_with_problems(alarms, problems)
+
+    # Check the sag: not a theft, so no answer about a thief (empty).
+    assert list(problems_with_results["is_thief_found"]) == [None]
+    # Check the alarm: not false, its verdict not right, and the thief not among its suspects (no, not empty: it did
+    # suspect a home, and H003 being one of the sag's homes doesn't make it a thief).
     assert list(alarms_with_results["is_alarm_false"]) == [False]
     assert list(alarms_with_results["is_alarm_verdict_right"]) == [False]
+    assert list(alarms_with_results["is_thief_among_suspects"]) == [False]
 
 
 def test_match_real_changes_should_be_left_alone():
