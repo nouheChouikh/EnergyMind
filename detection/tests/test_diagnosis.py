@@ -37,7 +37,11 @@ from detector.diagnosis.shap_reasons import (  # the code being tested
     pushes_toward_strange,
     two_main_reasons,
 )
-from detector.diagnosis.verdict_patterns import is_alarm, verdicts_from_reasons  # the code being tested
+from detector.diagnosis.verdict_patterns import (  # the code being tested
+    is_alarm,
+    normal_phase_unexplained_energy,
+    verdicts_from_reasons,
+)
 from detector.forest.forest_training import train_forest  # grows the small forest the tests explain
 
 
@@ -158,6 +162,8 @@ def test_pushes_toward_strange_on_an_hour_with_no_flagged_row():
 # =============================================================================
 # Each case: a flagged row's main reason, its second reason, the values that matter (every other value is "as
 # usual", 0), and the verdict the table must give. The reasons are written by hand, so no forest is needed.
+# In every case, energy counts as missing only above 1.0% (the normal limit; 2018's is 1.04%): a phase within 1.0%
+# either way is off by no more than honest hours are.
 @pytest.mark.parametrize(
     "main_reason, second_reason, values, expected_verdict",
     [
@@ -184,6 +190,20 @@ def test_pushes_toward_strange_on_an_hour_with_no_flagged_row():
         # so a person decides. Calling it theft would be wrong.
         ("consumption_vs_usual", "phase_unexplained_energy", {"consumption_vs_usual": 3.0, "phase_unexplained_energy": -2.0},
          settings.VERDICT_UNKNOWN),
+        # Consumption first (8 times its usual), a little missing energy second (0.8%, within the 1.0% limit): no
+        # more is missing than in honest hours, so the energy adds up. The home's use changed: a real change in use.
+        ("consumption_vs_usual", "phase_unexplained_energy", {"consumption_vs_usual": 3.0, "phase_unexplained_energy": 0.8},
+         settings.VERDICT_REAL_CHANGE),
+        # A little missing energy first (0.8%): the same, a real change in use.
+        ("phase_unexplained_energy", "voltage_gap_with_neighbours_vs_usual", {"phase_unexplained_energy": 0.8},
+         settings.VERDICT_REAL_CHANGE),
+        # A little energy appearing (-0.5%, within the limit the other way): the energy adds up too.
+        ("consumption_vs_usual", "phase_unexplained_energy", {"consumption_vs_usual": 3.0, "phase_unexplained_energy": -0.5},
+         settings.VERDICT_REAL_CHANGE),
+        # The voltage gap first (3.0 V off), a little missing energy second (0.8%): not a theft, so the meter drift
+        # line reads it (the gap was off last night in every case here).
+        ("voltage_gap_with_neighbours_vs_usual", "phase_unexplained_energy", {"voltage_gap_with_neighbours_vs_usual": 3.0, "phase_unexplained_energy": 0.8},
+         settings.VERDICT_METER_VOLTAGE_DRIFT),
         # The voltage gap first, and consumption not among the two reasons: the home's own voltage reading is off.
         ("voltage_gap_with_neighbours_vs_usual", "transformer_voltage_vs_usual", {"voltage_gap_with_neighbours_vs_usual": 3.0},
          settings.VERDICT_METER_VOLTAGE_DRIFT),
@@ -201,7 +221,9 @@ def test_pushes_toward_strange_on_an_hour_with_no_flagged_row():
     ids=[
         "transformer below usual", "transformer above usual", "theft checked before transformer",
         "theft, consumption first", "theft, missing energy first",
-        "energy appearing", "meter drift", "real drop, voltage gap first", "real change, consumption first",
+        "energy appearing", "a little missing, consumption first", "a little missing, missing energy first",
+        "a little appearing", "a little missing, voltage gap first",
+        "meter drift", "real drop, voltage gap first", "real change, consumption first",
         "no pattern fits",
     ],
 )
@@ -214,7 +236,10 @@ def test_verdicts_from_reasons_follow_the_table(main_reason, second_reason, valu
     # Run and check: one verdict, under the row's label. In every case, H4's voltage gap was off last night (False):
     # only the meter drift line reads it, and the next test covers a normal night.
     verdicts = verdicts_from_reasons(
-        flagged_rows, reasons, is_home_voltage_gap_normal_last_night=pd.Series([False], index=[30])
+        flagged_rows,
+        reasons,
+        is_home_voltage_gap_normal_last_night=pd.Series([False], index=[30]),
+        normal_phase_unexplained_energy_percent=1.0,
     )
     assert verdicts.to_dict() == {30: expected_verdict}  # to_dict(): {row label: verdict}
 
@@ -234,9 +259,25 @@ def test_verdicts_from_reasons_voltage_gap_normal_last_night_is_a_real_change():
 
     # Run and check: H4's gap was normal last night (True), so a real change in use.
     verdicts = verdicts_from_reasons(
-        flagged_rows, reasons, is_home_voltage_gap_normal_last_night=pd.Series([True], index=[30])
+        flagged_rows,
+        reasons,
+        is_home_voltage_gap_normal_last_night=pd.Series([True], index=[30]),
+        normal_phase_unexplained_energy_percent=1.0,
     )
     assert verdicts.to_dict() == {30: settings.VERDICT_REAL_CHANGE}
+
+
+def test_normal_phase_unexplained_energy_is_the_99_9th_percentile_of_distances_from_0():
+    """The normal limit of the energy missing: the 99.9th percentile of the learning year's unexplained energies'
+    distances from 0 (everything adds up), whichever side of 0 they were on (missing or appearing)."""
+    # Prepare: 1,001 rows, 0.000, 0.001, ..., 1.000% away from 0; the ones more than 0.500% away are energy appearing
+    # (negative).
+    distances = [thousandths / 1000 for thousandths in range(1001)]  # 0.000, 0.001, ..., 1.000
+    unexplained_energies = [distance if distance <= 0.5 else -distance for distance in distances]
+    training_rows = pd.DataFrame({"phase_unexplained_energy": unexplained_energies})
+
+    # Run and check: 99.9% of the 1,001 distances are at or below 0.999%. Keeping the signs would give 0.499%.
+    assert normal_phase_unexplained_energy(training_rows) == pytest.approx(0.999)
 
 
 def test_is_alarm_for_every_verdict_but_a_real_change():

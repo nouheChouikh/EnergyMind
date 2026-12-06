@@ -130,6 +130,15 @@ NIGHT_HOURS = (1, 2, 3, 4, 5)
 # and named one real drift 10 hours sooner.
 NORMAL_NIGHT_VOLTAGE_GAP_PERCENTILE = 99
 
+# ----------------------------------------------------------------------------- energy missing (under-reporting)
+# A phase's energy is a little off even in honest hours (meters' small errors, cable losses a little off the expected
+# ones): in 2018, its unexplained energy stayed within ±0.76% in 99% of the hours, and within ±1.04% in 99.9%. The
+# forest learned that, so it finds a phase 0.9% off very strange. In practice, 43 energy-missing alarms were false:
+# their phases were only 0.65% to 1.44% off (0.86% in the middle), against 1.94% in the middle for the 208 right ones.
+# So energy counts as missing only beyond this percentile of the learning year's unexplained energies, either way.
+# 99.9: only 1 honest hour in 1,000 strays further (2018: 1.04%), the same share as T (1 normal row in 1,000 below it).
+NORMAL_UNEXPLAINED_ENERGY_PERCENTILE = 99.9
+
 # ----------------------------------------------------------------------------- input checks (plan step 1)
 # What the median reading must look like, to catch wrong units.
 HOME_VOLTAGE_MEDIAN_RANGE = (200.0, 260.0)  # volts on a 230 V network (kilovolts would be near 0.23)

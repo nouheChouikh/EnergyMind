@@ -50,7 +50,11 @@ from detector.data_formats import (  # the tables' columns
 from detector.diagnosis import night_gap_check  # the night check, called as night_gap_check.<function>(...)
 from detector.diagnosis.home_naming import suspected_homes  # the 24-hour match
 from detector.diagnosis.shap_reasons import pushes_toward_strange, two_main_reasons  # the reasons
-from detector.diagnosis.verdict_patterns import is_alarm, verdicts_from_reasons  # the verdicts
+from detector.diagnosis.verdict_patterns import (  # the verdicts, and the normal limit of the energy missing
+    is_alarm,
+    normal_phase_unexplained_energy,
+    verdicts_from_reasons,
+)
 from detector.features.forest_table import build_forest_table  # the usuals and the five features
 from detector.features.voltage_gap_with_neighbours import voltage_gap_with_neighbours  # each home's gap
 from detector.forest.forest_scoring import percent_of_normal_rows_less_strange, score_rows  # scores, how unusual
@@ -137,6 +141,8 @@ def check_hour(new_hour_homes, new_hour_phases, homes_memory, phases_memory, las
     #    usuals into updated_last_usuals, over the old ones for the same hour of day. Example, at Wednesday 03:00: the
     #    night check needs the usual Tuesday 03:00 was compared with, and updated_last_usuals has already replaced it
     #    with Wednesday 03:00's.
+    #    The verdicts also get the normal limit of the energy missing (2018: 1.04%): energy counts as missing only
+    #    above it, since a phase is a little off even in honest hours.
     reasons = two_main_reasons(pushes_toward_strange(explainer, flagged_rows))
     normal_voltage_gap_with_neighbours_at_night_v = night_gap_check.normal_voltage_gap_with_neighbours_at_night(
         trained_model.training_rows_with_scores
@@ -144,7 +150,10 @@ def check_hour(new_hour_homes, new_hour_phases, homes_memory, phases_memory, las
     is_home_voltage_gap_normal_last_night = night_gap_check.is_home_voltage_gap_normal_last_night(
         flagged_rows, homes_memory, last_usuals, normal_voltage_gap_with_neighbours_at_night_v
     )
-    verdict_of_each_flagged_row = verdicts_from_reasons(flagged_rows, reasons, is_home_voltage_gap_normal_last_night)
+    normal_phase_unexplained_energy_percent = normal_phase_unexplained_energy(trained_model.training_rows_with_scores)
+    verdict_of_each_flagged_row = verdicts_from_reasons(
+        flagged_rows, reasons, is_home_voltage_gap_normal_last_night, normal_phase_unexplained_energy_percent
+    )
 
     # 5. One diagnosis per problem: one row per flagged home, but one row per phase for a verdict about a phase.
     diagnoses = one_diagnosis_per_problem(
