@@ -6,3 +6,7 @@ pyarrow==26.0.0
 scikit-learn==1.9.1
 shap==0.54.1
 pytest==9.2.0
+# The results notebooks (evaluation/*.ipynb): matplotlib draws their charts; nbconvert and ipykernel run them.
+matplotlib==3.11.2
+nbconvert==7.17.2
+ipykernel==7.4.0

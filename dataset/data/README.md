@@ -124,7 +124,7 @@ Recipes and rules: `grading/problem_recipes.md`. The answer key: `grading/answer
 ## Known limits
 
 - Voltage, current, cable losses and the transformer meter are simulated with the simple formulas above, not measured. Results on them show how a method behaves under these assumptions, not on a real network.
-- The smallest theft that can be detected depends on the assumed meter noise and cable losses; Phase 2 reports results at several noise levels.
+- The smallest theft that can be detected depends on the assumed meter noise and cable losses.
 - The energy readings are real, but the homes were not neighbours: they come from one province and are assembled into one street.
 - Injected problems follow clean recipes; real faults are messier and can overlap.
 - One weather point for the whole province.
