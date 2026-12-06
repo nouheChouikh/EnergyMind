@@ -29,7 +29,7 @@ The rules, one small function each:
       a phase problem (sag, phase outage...)  -> that phase, or any home on it
       a street problem                        -> anything
   does_alarm_name_problem_right: its verdict is the problem's expected verdict. For a theft that's under_reporting
-      ("energy is missing on the phase"), whoever it suspects.
+      ("energy is missing on the phase"), whoever it suspects. For a held-out problem, any verdict.
   does_name_one_of: its suspected homes include one of these homes (for a theft: its thief).
   is_problem_named_right: one of its alarms names it right. Two exceptions: a real change in use (normal_real_change:
       a holiday absence, a new air conditioner) is named right when no alarm falls on it, and a held-out problem
@@ -365,7 +365,10 @@ def phases_of_problem(problem):
 def does_alarm_name_problem_right(alarm, problem):
     """Yes if the alarm's verdict is the problem's expected verdict. For a theft that's under_reporting ("energy is
     missing on the phase"), whoever it suspects: the suspected homes are judged apart (is_thief_among_suspects,
-    is_thief_found)."""
+    is_thief_found). For a held-out problem, any alarm on it: its expected verdict (ANY_ALERT_VERDICT) is no verdict
+    an alarm can give, so comparing the two would make every alarm on it wrong."""
+    if problem["expected_verdict"] == ANY_ALERT_VERDICT:
+        return True  # a held-out problem: any alarm on it names it right
     return alarm["verdict"] == problem["expected_verdict"]
 
 

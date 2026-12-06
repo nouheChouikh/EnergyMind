@@ -18,8 +18,9 @@ The rules being tested:
     right when nothing falls on it, and a held-out problem when anything does. A theft's thief is found when one of
     its alarms has the thief among its suspected homes; a problem that isn't a theft gets no answer (empty).
   - An alarm is false when it falls on no fault (an alarm on a real change in use is false). Its verdict is right when
-    it names a problem it falls on right. The thief is among its suspects when its suspected homes include the thief
-    of a theft it falls on; no suspected homes: no answer (empty); suspected homes but no theft under it: no.
+    it names a problem it falls on right (on a held-out problem, whatever it says). The thief is among its suspects
+    when its suspected homes include the thief of a theft it falls on; no suspected homes: no answer (empty); suspected
+    homes but no theft under it: no.
 
 Choices:
   - evaluation/ isn't installed as a library like detector/, so this file adds evaluation/ to the folders Python
@@ -299,6 +300,26 @@ def test_match_held_out_problem_is_named_right_by_any_alarm():
     assert problems_with_results.iloc[0]["is_problem_noticed"]
     assert problems_with_results.iloc[0]["is_problem_named_right"]
     assert list(alarms_with_results["is_alarm_false"]) == [False]
+
+
+def test_match_alarm_on_held_out_problem_has_its_verdict_right():
+    """Judged alarm by alarm, an alarm on a held-out problem has its verdict right too, whatever it says: the problem
+    judge and the alarm judge must agree. (Without this, the final test's one unknown alarm on the faulty meter was
+    counted "on a problem, wrong verdict", while its problem counted as caught.)"""
+    # Prepare: the same held-out problem at H050 (phase C), and the same unknown alarm on H050 during it.
+    problems = make_problems([
+        make_problem("over_reporting", settings.SCOPE_HOME, "C", "H050", "2019-03-02 00:00", "2019-03-05 23:00",
+                     ANY_ALERT_VERDICT),
+    ])
+    alarms = make_alarms([
+        make_alarm("2019-03-03 12:00", settings.SCOPE_HOME, "C", "H050", settings.VERDICT_UNKNOWN),
+    ])
+
+    # Run.
+    _, alarms_with_results = match_alarms_with_problems(alarms, problems)  # _: the problems' results aren't needed
+
+    # Check: the alarm's verdict is right.
+    assert list(alarms_with_results["is_alarm_verdict_right"]) == [True]
 
 
 def test_match_phase_problem_noticed_through_one_of_its_homes():

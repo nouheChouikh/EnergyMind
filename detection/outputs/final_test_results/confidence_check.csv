@@ -1,0 +1,4 @@
+claim,practice_confidence,number_of_alarms,number_right,final_test_share_right
+meter_voltage_drift,0.7586206896551724,63,63,1.0
+suspected_homes,0.75,69,40,0.5797101449275363
+under_reporting,0.9553072625698324,142,134,0.9436619718309859
