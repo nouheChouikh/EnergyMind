@@ -12,7 +12,10 @@ Saved as one file per item, named like the item:
   <name>.json         the small values (T, the settings, the versions): text files anyone can open and read
   <name>.parquet      each table: parquet keeps every column's type (a CSV file would turn timestamps and empty
                       values into plain text); pandas reads and writes it through the pyarrow library
-To be built: practice adds the confidence table.
+
+The confidence table is the one item learning can't fill, because it needs the answers. Learning saves it empty ("not
+measured yet"); practice fills it with save_confidence_table, which rewrites only that file. The final test and the
+operator app then load the whole model, confidence table included, with load_model.
 """
 
 import json  # JSON: a plain-text format for numbers, names and lists
@@ -54,6 +57,8 @@ class TrainedModel:
     street_wiring: pd.DataFrame  # the street it was trained on: the model only fits that wiring
     settings_used: dict  # every value of settings.py at learning, as current_settings returns it
     library_versions: dict  # the versions of Python and the libraries at learning, as current_library_versions does
+    # Filled by practice (empty after learning):
+    confidence_table: pd.DataFrame  # how often each claim was right in practice (incidents/confidence.py)
 
 
 def current_settings():
@@ -104,10 +109,18 @@ def save_model(trained_model, folder):
     trained_model.phases_memory.to_parquet(folder / "phases_memory.parquet")
     trained_model.last_usuals.to_parquet(folder / "last_usuals.parquet")
     trained_model.street_wiring.to_parquet(folder / "street_wiring.parquet")
+    save_confidence_table(trained_model.confidence_table, folder)  # empty after learning
+
+
+def save_confidence_table(confidence_table, folder):
+    """Writes the confidence table into the saved model's folder, alone: practice uses it to fill the table learning
+    left empty, without rewriting the rest of the model (which doesn't change)."""
+    confidence_table.to_parquet(Path(folder) / "confidence_table.parquet")
 
 
 def load_model(folder):
-    """Reads back a trained model that save_model wrote into folder: the same 11 items, unchanged.
+    """Reads back a trained model that save_model wrote into folder: the same 12 items, unchanged (the confidence
+    table as practice last saved it, or empty if practice hasn't run yet).
 
     Only load a folder you made yourself, or got from someone you trust: opening a joblib file can run code hidden
     inside it.
@@ -125,6 +138,7 @@ def load_model(folder):
         street_wiring=pd.read_parquet(folder / "street_wiring.parquet"),
         settings_used=read_json(folder / "settings_used.json"),
         library_versions=read_json(folder / "library_versions.json"),
+        confidence_table=pd.read_parquet(folder / "confidence_table.parquet"),
     )
 
 

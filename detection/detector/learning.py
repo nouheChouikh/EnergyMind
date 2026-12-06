@@ -31,7 +31,8 @@ import pandas as pd  # tables
 
 from detector import settings  # the 28 days of the usual's window
 from detector import trust  # the rules' answers and the trust states, called as trust.<function>(...)
-from detector.data_formats import (  # the columns of the four inputs, of the memory and of the last usuals
+from detector.data_formats import (  # the columns of the inputs, the memory, the last usuals, the confidence table
+    CONFIDENCE_TABLE_COLUMNS,
     HOME_READINGS_COLUMNS,
     HOMES_MEMORY_COLUMNS,
     HOURLY_CONTEXT_COLUMNS,
@@ -286,7 +287,8 @@ def learn(home_readings, transformer_readings, street_wiring, hourly_context):
     homes_memory = rows_in_memory_window(homes_table_with_gap_and_trust, first_hour_after_learning)
     phases_memory = rows_in_memory_window(phases_table_with_trust, first_hour_after_learning)
 
-    # 8. Everything in one box, with what's stored alongside: the wiring it learned on, the settings, the versions.
+    # 8. Everything in one box, with what's stored alongside: the wiring it learned on, the settings, the versions,
+    #    and the confidence table, empty until practice (which has the answers) fills it.
     return TrainedModel(
         forest=forest,
         threshold=threshold,
@@ -299,4 +301,5 @@ def learn(home_readings, transformer_readings, street_wiring, hourly_context):
         street_wiring=street_wiring,
         settings_used=current_settings(),
         library_versions=current_library_versions(),
+        confidence_table=pd.DataFrame(columns=CONFIDENCE_TABLE_COLUMNS),  # empty: "not measured yet"
     )

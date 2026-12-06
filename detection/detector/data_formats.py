@@ -84,6 +84,16 @@ LAST_USUALS_COLUMNS = ["usual_of", "home_or_phase", "hour_of_day", "day_type", "
 #   a, b   expected cable losses = a + b x E², where E is the transformer's energy on the phase (kWh)
 LOSSES_FIT_COLUMNS = ["phase", "a", "b"]
 
+# ----------------------------------------------------------------------------- learned in practice
+# Confidence table: one row per claim, filled by practice (which has the answers) and kept in the trained model. Empty
+# until practice has run. A claim is something an alarm says that can be right or wrong: its verdict, or its suspected
+# homes ("the thief is among these homes").
+#   claim              a verdict name, or settings.CLAIM_SUSPECTED_HOMES (names in settings.py)
+#   number_of_alarms   how many practice alarms made this claim
+#   number_right       how many of them the answer key confirmed
+#   confidence         (number_right + 1) / (number_of_alarms + 2)
+CONFIDENCE_TABLE_COLUMNS = ["claim", "number_of_alarms", "number_right", "confidence"]
+
 # ----------------------------------------------------------------------------- results
 # Rule findings (plan step 2): one row per finding.
 #   scope     where it sits: home, phase, street or transformer (names in settings.py)
@@ -92,3 +102,24 @@ LOSSES_FIT_COLUMNS = ["phase", "a", "b"]
 #   home_id   the home concerned; empty unless the scope is home
 #   verdict   the verdict name (names in settings.py)
 RULE_FINDINGS_COLUMNS = ["timestamp", "scope", "phase", "home_id", "verdict"]
+
+# Diagnoses (the hourly check): one row per diagnosis of a flagged row. The first five columns are the rule findings'
+# own, so both can be matched with the answer key the same way.
+#   scope                                 home, or phase for a verdict about a phase (missing energy): one row for
+#                                         the phase, not one per flagged home
+#   home_id                               the home concerned; empty when the scope is phase
+#   verdict                               the verdict name (names in settings.py)
+#   is_alarm                              does it raise an alarm? (every verdict except a real change in use)
+#   main_reason, second_reason            the features with the two biggest pushes (SHAP)
+#   suspected_homes                       for missing energy: the homes whose drop matches it, closest first, e.g.
+#                                         "H07;H12"; empty when no home's drop matches
+#   score                                 the forest's score (for a phase: its strangest flagged row's)
+#   percent_of_normal_rows_less_strange   how unusual: "more unusual than 99.97% of 2018's normal rows"
+#   verdict_confidence                    how often this verdict was right in practice; empty until practice
+#   suspected_homes_confidence            for an alarm with suspected homes: how often the thief was among them in
+#                                         practice; empty when it has none, and until practice
+DIAGNOSES_COLUMNS = [
+    "timestamp", "scope", "phase", "home_id", "verdict", "is_alarm", "main_reason", "second_reason",
+    "suspected_homes", "score", "percent_of_normal_rows_less_strange", "verdict_confidence",
+    "suspected_homes_confidence",
+]

@@ -13,7 +13,7 @@ import pytest  # pytest.raises: checks that a call stops with an error
 
 from detector import settings  # ROWS_PER_TREE
 from detector.data_formats import FOREST_FEATURES  # the five features' names, in their agreed order
-from detector.forest.forest_scoring import score_rows  # the code being tested
+from detector.forest.forest_scoring import percent_of_normal_rows_less_strange, score_rows  # the code being tested
 from detector.forest.forest_training import (
     find_threshold,
     pick_training_rows,
@@ -324,6 +324,22 @@ def test_score_rows_leaves_every_row_unscored_when_none_is_complete():
 
     # Check: both scores are empty, and there was no error.
     assert list(scores.isna()) == [True, True]
+
+
+def test_percent_of_normal_rows_less_strange_counts_the_higher_scores():
+    """How unusual a row is: the % of the training rows (the normal year) that scored higher, so were less strange."""
+    # Prepare: five training scores written by hand (no forest needed), and three rows to compare with them.
+    training_scores = pd.Series([-0.40, -0.45, -0.50, -0.55, -0.60])
+    scores = pd.Series([-0.52, -0.70, -0.50], index=[7, 8, 9])
+
+    # Run.
+    percents = percent_of_normal_rows_less_strange(scores, training_scores)
+
+    # Check, row by row, under each row's own label:
+    #   -0.52: three training scores are higher (-0.40, -0.45, -0.50): 3 of 5 = 60%;
+    #   -0.70: all five are higher: 100%;
+    #   -0.50: two are higher (-0.40, -0.45); the equal one isn't less strange: 2 of 5 = 40%.
+    assert percents.to_dict() == {7: 60.0, 8: 100.0, 9: 40.0}
 
 
 # =============================================================================

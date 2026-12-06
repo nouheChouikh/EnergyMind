@@ -332,3 +332,108 @@ def test_phase_trust_states_during_learning_follow_the_three_cases():
     )
     # Check: A untrusted (case 1), B unchecked (case 2), C trusted (its empty unexplained energy plays no part).
     assert list(phase_trust_states_during_learning) == ["untrusted", "unchecked", "trusted"]
+
+
+# =============================================================================
+# TRUST STATES LIVE (home_trust_states_live, phase_trust_states_live)
+# =============================================================================
+def test_home_trust_states_live_follow_the_table():
+    """Each home row gets the trust state of the first line that holds:
+    1. the rules untrusted it: untrusted;  2. its phase has a voltage sag or surge: untrusted;
+    3. its reading is estimated: trusted;  4. a feature is empty: unchecked;
+    5. flagged, and its verdict raises an alarm: untrusted;  otherwise (a real change in use, or not flagged): trusted.
+    """
+    # Prepare: eight homes at the new hour; phase B has a voltage sag (found by the sag and surge rule).
+    #   H1 (A): the rules untrusted it
+    #   H2 (B): not flagged, but its phase has a voltage sag
+    #   H3 (B): flagged, a real change in use (what the verdict table gives a flagged home during a sag), but its
+    #           phase has a voltage sag
+    #   H4 (C): its reading is estimated
+    #   H5 (C): measured, but its consumption_vs_usual is empty (no usual yet)
+    #   H6 (C): flagged, theft suspected (an alarm)
+    #   H7 (C): flagged, a real change in use (no alarm)
+    #   H8 (C): not flagged
+    new_hour_homes = pd.DataFrame(
+        [
+            make_home_row("H1", "A"),
+            make_home_row("H2", "B"),
+            make_home_row("H3", "B"),
+            make_home_row("H4", "C", estimated=1),
+            make_home_row("H5", "C"),
+            make_home_row("H6", "C"),
+            make_home_row("H7", "C"),
+            make_home_row("H8", "C"),
+        ],
+        columns=HOMES_TABLE_COLUMNS,
+    )
+    forest_table = pd.DataFrame(
+        [
+            make_forest_table_row("H1"),
+            make_forest_table_row("H2"),
+            make_forest_table_row("H3"),
+            make_forest_table_row("H4"),
+            make_forest_table_row("H5", consumption_vs_usual=np.nan),
+            make_forest_table_row("H6"),
+            make_forest_table_row("H7"),
+            make_forest_table_row("H8"),
+        ],
+        columns=FOREST_TABLE_COLUMNS,
+    )
+    is_home_untrusted_by_rules = pd.Series([True, False, False, False, False, False, False, False])  # H1 only
+    # Each home row's verdict (None: the row wasn't flagged).
+    verdict_of_each_home_row = pd.Series([
+        None, None, settings.VERDICT_REAL_CHANGE, None, None, settings.VERDICT_UNDER_REPORTING,
+        settings.VERDICT_REAL_CHANGE, None,
+    ])
+    phases_with_a_sag_or_surge = ["B"]  # as the sag and surge rule's findings say
+
+    # Run.
+    home_trust_states_live = trust.home_trust_states_live(
+        new_hour_homes, is_home_untrusted_by_rules, forest_table, verdict_of_each_home_row, phases_with_a_sag_or_surge
+    )
+
+    # Check, home by home.
+    assert list(home_trust_states_live) == [
+        "untrusted",  # H1: line 1
+        "untrusted",  # H2: line 2 (its phase has a sag)
+        "untrusted",  # H3: line 2 comes before "a real change in use stays trusted"
+        "trusted",  # H4: line 3
+        "unchecked",  # H5: line 4
+        "untrusted",  # H6: line 5
+        "trusted",  # H7: a real change in use becomes the new normal
+        "trusted",  # H8: not flagged
+    ]
+
+
+def test_phase_trust_states_live_follow_the_table():
+    """Each phase row gets the trust state of the first line that holds: 1. the rules untrusted it: untrusted;
+    2. it has a voltage sag or surge: untrusted; 3. its transformer voltage feature is empty: unchecked;
+    otherwise: trusted."""
+    # Prepare: three phases with one home each.
+    #   A: the rules untrusted it
+    #   B: it has a voltage sag (found by the sag and surge rule)
+    #   C: it has no usual voltage yet, so its transformer voltage feature is empty
+    new_hour_phases = pd.DataFrame(
+        [make_phase_row("A"), make_phase_row("B"), make_phase_row("C")], columns=PHASES_TABLE_COLUMNS
+    )
+    new_hour_homes = pd.DataFrame(
+        [make_home_row("H1", "A"), make_home_row("H2", "B"), make_home_row("H3", "C")], columns=HOMES_TABLE_COLUMNS
+    )
+    forest_table = pd.DataFrame(
+        [
+            make_forest_table_row("H1"),
+            make_forest_table_row("H2", transformer_voltage_vs_usual=-11.0),
+            make_forest_table_row("H3", transformer_voltage_vs_usual=np.nan),
+        ],
+        columns=FOREST_TABLE_COLUMNS,
+    )
+    is_phase_untrusted_by_rules = pd.Series([True, False, False])  # phase A only
+    phases_with_a_sag_or_surge = ["B"]  # as the sag and surge rule's findings say
+
+    # Run.
+    phase_trust_states_live = trust.phase_trust_states_live(
+        new_hour_phases, new_hour_homes, is_phase_untrusted_by_rules, forest_table, phases_with_a_sag_or_surge
+    )
+
+    # Check: A untrusted (line 1), B untrusted (line 2), C unchecked (line 3).
+    assert list(phase_trust_states_live) == ["untrusted", "untrusted", "unchecked"]

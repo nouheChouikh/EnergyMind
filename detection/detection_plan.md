@@ -131,17 +131,21 @@ Every rule judges the **new hour** only, from the new hour's readings plus the m
 |---|---|---|
 | `transformer_voltage_vs_usual` | most homes on the phase flagged in the same hour | `voltage_sag_upstream` / `voltage_surge_upstream` |
 | `voltage_gap_with_neighbours_vs_usual` | only this home | `meter_voltage_drift` |
-| `phase_unexplained_energy`, energy **missing** | compare the energy missing over the last 24 h with each home's drop below its usual over the same hours | `under_reporting` (home named, or candidates listed), or `energy_missing_unattributed` if no home's drop matches it |
+| `phase_unexplained_energy`, energy **missing** (above the normal limit) | compare the energy missing over the last 24 h with each home's drop below its usual over the same hours | `under_reporting` (energy missing on the phase), with its suspected homes: the homes whose drop matches it, or none |
 | `consumption_vs_usual` | `phase_unexplained_energy` barely contributed | `normal_real_change`: logged, **no alert** |
 | anything else | | `unknown`: a person decides |
 
-**Naming the home:** a home is named only if the match is decent: its 24-hour drop is about the same as the energy missing over the same hours (how close is a setting, tuned in practice). If several homes match, they're all listed, closest match first. If none matches, nobody is named: `energy_missing_unattributed`, and a person decides. Why: a thief can hide a brand-new appliance behind a bypass, so their recorded use doesn't drop and the missing energy matches nobody; naming the closest home anyway would accuse an innocent one. Even a decent match makes a home a suspect, never proof.
+**Naming the home:** a home is named only if the match is decent: its 24-hour drop is about the same as the energy missing over the same hours (how close is a setting, tuned in practice). If several homes match, they're all listed, closest match first. If none matches, nobody is named: the verdict stays `under_reporting` (energy is missing on the phase either way), with no suspected homes, and a person decides. Why: a thief can hide a brand-new appliance behind a bypass, so their recorded use doesn't drop and the missing energy matches nobody; naming the closest home anyway would accuse an innocent one. Even a decent match makes a home a suspect, never proof.
 
-There's **no pattern for energy appearing** (meters reporting more than the transformer delivered), so the held-out over-reporting can only show up as `unknown`. That's what keeps the test fair.
+**The normal limit:** energy counts as missing only beyond what honest hours show, not just above 0. A phase is a little off even in honest hours: in 2018, 99.9% of the hours stayed within ±1.04%. With "above 0", 43 of practice's energy-missing alarms were false; their phases were only 0.86% off in the middle, against 1.94% for the right ones. A phase within the limit adds up: when the unexplained energy is one of a row's two reasons, the row is a real change in use.
+
+There's **no pattern for energy appearing** beyond the normal limit (meters reporting more than the transformer delivered), so the held-out over-reporting can only show up as `unknown`. That's what keeps the test fair.
 
 *Why:* the forest decides **whether** something is abnormal. The diagnosis only decides **what kind**, using the forest's own reasons plus one physical check.
 
 ## Step 7. Incidents, scores, explanation card
+
+*Built: the confidence only (`detector/incidents/confidence.py`). Incidents, the unusualness and the card were not built.*
 
 **Incidents:**
 - Flagged hours with the same verdict on the same home or phase become one incident.
@@ -150,11 +154,13 @@ There's **no pattern for energy appearing** (meters reporting more than the tran
 
 **Two separate scores:**
 - **Unusualness:** "more unusual than 99.97% of normal hours" (the row's score compared with all 2018 scores).
-- **Confidence:** how often this verdict type was right in practice, computed as (right + 1) ÷ (total + 2) and shown with the count. "Unknown" has no confidence.
+- **Confidence:** how often each claim was right in practice, computed as (right + 1) ÷ (total + 2) and shown with the count. A claim is the verdict ("energy is missing on phase B") or the suspected homes ("the thief is among H073 and H021"). An alarm with suspected homes gets both confidences, judged apart: a wrong suspect never lowers the verdict's, and a right verdict never hides a wrong suspect. "Unknown" has no confidence.
 
-**The card** (illustrative numbers):
+**The card** (the two confidences are practice's real ones; the other numbers are illustrative):
 
-> **Under-reporting suspected at H073** · confidence 83% (9 practice cases) · more unusual than 99.97% of normal hours
+> **Energy missing on phase B** · confidence 82% (252 practice alarms) · more unusual than 99.97% of normal hours
+>
+> **Suspected homes: H073** · confidence 72% (97 practice alarms with suspected homes)
 >
 > **Why flagged:** phase B is missing 1.9% of its energy; H073 is using 75% less than usual.
 >
@@ -166,6 +172,8 @@ There's **no pattern for energy appearing** (meters reporting more than the tran
 
 ## Step 8. Operators and feedback
 
+*Not built.*
+
 - **In the MVP, every incident goes to an operator.** Automation comes later, once the confidence numbers justify it.
 - **The operator chooses:** confirm, reject, or "different cause" (with a reason). Every decision is logged in the incident table (step 11, item 6).
 
@@ -175,7 +183,7 @@ There's **no pattern for energy appearing** (meters reporting more than the tran
 |---|---|
 | confirmed fault | those hours stay untrusted |
 | rejected as normal | those hours become trusted, and their rows are added to the forest's training data at the next retraining, so it stops flagging that pattern |
-| all decisions | update the confidence of each verdict type |
+| all decisions | update the confidence of each claim (the verdict, and the suspected homes) |
 | the same "unknown" confirmed several times | becomes a new pattern in the diagnosis |
 
 ## Step 9. The hourly loop
@@ -191,9 +199,8 @@ Every hour, the operator app sends the new hour's readings plus a memory: the pa
 
 ## Step 10. Learning, practice, final test
 
-**Held-out types:**
+**Held-out type:**
 - `over_reporting` stays held out (no diagnosis pattern for it).
-- Once the features and patterns are frozen, a teammate secretly adds **one more** held-out type to the final-test months: a real fault with no rule or pattern written for it.
 
 | Phase | Data | What you do |
 |---|---|---|
@@ -203,14 +210,14 @@ Every hour, the operator app sends the new hour's readings plus a memory: the pa
 
 **Report:**
 - recall and precision, per type and size;
-- false alarms per 100 meter-days;
+- false alarms per day on the street (there is one street: 75 homes);
 - false fraud suspicions;
 - grid events confused with house problems;
 - hours until the first alert;
 - held-out problems caught as "unknown" on the right meter;
-- whether each verdict type's confidence (from practice) holds up: compared with how often that verdict was right in the final test. The final test never changes the confidence.
+- whether each claim's confidence (from practice) holds up: compared with how often that claim (a verdict, or the suspected homes) was right in the final test. The final test never changes the confidence.
 
-**To show the forest earns its place:** compare it with plain thresholds on the same five features (one limit per feature, tuned on practice).
+**Why the forest:** a rule or a pattern only catches a problem someone described in advance. The forest learned what normal looks like on the five features together, so it can also flag a problem nobody described: it then ends up "unknown", and a person decides. The held-out `over_reporting` tests exactly that: no rule or pattern was written for it.
 
 ## Step 11. Later improvements (after the MVP works)
 
@@ -226,7 +233,7 @@ Every hour, the operator app sends the new hour's readings plus a memory: the pa
 | incident ID, home(s), phase, start, end | what happened, and where |
 | the five feature values for every hour of the incident, **as computed at the time** | the model's inputs. Recomputing them later would give different values, because the usual and the trust flags change |
 | forest score and SHAP reasons | the evidence the system saw |
-| system verdict and confidence | to compare the system with the outcome |
+| system verdict, suspected homes, and their two confidences | to compare the system with the outcome |
 | operator label, **chosen from a fixed list** (the verdict names, plus `normal` and `other`) | a clean target. Free text can't be trained on |
 | operator reason (free text, stored separately) | context for people |
 | field inspection result, when one happens | stronger evidence than an operator's judgement |
@@ -236,10 +243,15 @@ Two rules for this table:
 - **Labels only exist for what the system flagged,** so a model trained on them could never learn what the system misses. Also store a small random sample of unflagged home-days that operators reviewed.
 - **The table holds personal data** (Law 2004-63), so access to it is restricted and logged.
 
+7. **More features for the forest,** each one tested in a new test. More features could let it notice more kinds of problems, but a feature that adds nothing wastes some of the forest's random cuts, so each one has to earn its place.
+
 **Known limits of the MVP:**
 - Small, slow problems will be caught late or missed until improvement 1.
 - Subtle thefts are often reported as a list of candidates, not one named home.
 - A theft hidden behind a brand-new appliance can't be tied to a home: it's reported as energy missing on the phase.
+- Energy counts as missing only beyond the normal limit (1.04% of the phase's energy, from 2018), so a theft smaller than that is caught only once it grows past it. In practice the limit cut the false energy-missing alarms from 43 to 7, but E101's first alarm came after 103 hours instead of 6.
+- A meter whose voltage reading drifts while its home's use stays normal can be missed: the forest's score stops dropping once a single feature is far off, so a home strange in that one feature alone can stay above T. In practice, E059 and E107 were never flagged (E107's gap reached −11.2 V, yet its strangest hour scored −0.619, above T = −0.6459). A rule on the night gap would have caught them, but it also fired on 34 nights of healthy homes for 47 nights of drifted ones, so it wasn't added.
+- An "unknown" alarm names the home the forest flagged, which isn't always the faulty one. In the final test, the 9 hidden over-reporting problems got 108 "unknown" alarms on their phases while they ran, but 107 of them named a neighbour, so only 1 of the 9 was caught. The strange number was the whole phase's unexplained energy: it pulled every home of that phase close to T, so the homes with a strange number of their own crossed it first. In E014, the accused neighbours used a fifth of their usual (in the middle), while the faulty meter's doubled readings looked like an ordinary hour: its score was −0.589, like the unflagged neighbours' −0.584.
 - A stuck meter is recognised at its 4th identical reading, so the alarm comes 2 hours after it got stuck (honest meters repeat a reading up to 3 times in a row). Those 2 earlier hours stay as they were judged, and during them the stuck reading still goes into its phase's unexplained energy, so the phase can look like it's missing or gaining energy.
 - While a home's reading is caught by a rule (missing, impossible or stuck) or is estimated, its phase's unexplained energy can't be computed, so that phase's homes aren't scored by the forest; the rules still judge them.
 - One home's supply cut, recorded as 0 V while its phase has power, isn't named by a rule: the forest flags it (its voltage is far below its neighbours') and an operator decides (generally, a supply cut wouldn't send anything anyway so it would count as missing)
