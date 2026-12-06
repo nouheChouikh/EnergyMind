@@ -34,8 +34,7 @@ Choices:
     voltage.
   - It sits at the top of detector/, not in features/: it isn't something a feature is built from. It decides what
     the memory keeps.
-  - Built for live use: everything here judges the new hour only. Operator decisions live in
-    feedback/operator_decisions.py.
+  - Built for live use: everything here judges the new hour only.
 """
 
 import numpy as np  # np.select: for each row, the trust state of the first case that holds
