@@ -109,7 +109,7 @@ What the final test shows:
 - **Simulated physics.** The consumption is real, but the homes were never neighbours, and voltages, currents, losses and the transformer meter follow simple formulas; problems follow clean recipes. Results are best read as an upper bound.
 - **Small thefts are caught late,** since energy counts as missing only above 1.04% of the phase's energy.
 - **A drift visible in one feature only can be missed:** the forest's score stops dropping once a single feature is far off. Two drifting meters in practice were never flagged. A night-gap rule would have caught them, but it fired on 34 nights of healthy homes for 47 nights of drifting ones, so it was not added.
-- **Not built:** grouping hourly alarms into incidents, explanation cards, operator feedback, and the operator application. The detector is a library; nothing runs live yet.
+- **Not built:** grouping hourly alarms into incidents, explanation cards, operator feedback from the operator application.
 
 The full list, with the numbers behind each limit, is in [`detection_plan.md`](detection/detection_plan.md) under "Known limits of the MVP". The plan's next steps include 24-hour averages for small, slow problems, naming homes by the hour-by-hour shape of the missing energy, and new forest features, each validated in a new test.
 
