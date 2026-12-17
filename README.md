@@ -4,7 +4,7 @@
 
 A home using less electricity than usual may be away, stealing, or behind a broken meter; a voltage drop may come from the grid or from one faulty meter. EnergyMind tells these apart by reading every home, every hour, against three references: its own usual behaviour, its neighbours on the same cable and phase, and the transformer meter, which measures what the whole phase received. Fixed rules handle everything with an exact definition, an Isolation Forest trained on a normal year flags what doesn't fit, and SHAP explanations turn each flag into a verdict. Every alarm says what probably happened, where, and how often that kind of claim was right in practice.
 
-> **Status: proof of concept.** The detection library, its training pipeline and a complete evaluation are built and tested. The evaluation runs on a simulated street built from real household consumption, so the results describe the method under stated assumptions, not field performance. The operator application (stage 3) has not been started.
+> **Status: proof of concept.** The detection library, its training pipeline and a complete evaluation are built and tested. The evaluation runs on a simulated street built from real household consumption, so the results describe the method under stated assumptions, not field performance.
 
 ## Highlights
 
